@@ -92,7 +92,8 @@ jobs:
         if: steps.input_runtime.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build cmake pkg-config
+          sudo apt-get install -y ninja-build cmake pkg-config glslang-tools spirv-tools
+          glslangValidator --version
           git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
           cd "$RUNNER_TEMP/emsdk"
           ./emsdk install 6.0.9
