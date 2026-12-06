@@ -743,7 +743,7 @@ export function setupCompatibility({ log = () => {} } = {}) {
       clearInterval(this.timer);
       removeEventListener('pagehide', this.onHide);
       const result = await this.record();
-      const verdict = result.outcome === 'pass' ? 'passed' : `failed (${result.failure.category}: ${result.failure.detail})`;
+      const verdict = result.outcome === 'pass' ? 'frames detected (visual output unverified)' : `failed (${result.failure.category}: ${result.failure.detail})`;
       const text = `Recorded ${gameLabel(this.game)} on ${coreName(this.core.id)}: ${verdict}.`;
       status.textContent = text;
       log(`Compatibility: ${text}`, 'ui');

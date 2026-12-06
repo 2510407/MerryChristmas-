@@ -176,7 +176,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .engine-performance-runtime
-          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v1
+          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v2
       - name: Check out performance engine source
         if: steps.perf_runtime.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
@@ -220,9 +220,7 @@ jobs:
                        '    primary.controller_type = Settings::ControllerType::ProController;\n'
                        '    if (const char* profile = std::getenv("EDEN_WEB_PERF")) {\n'
                        '        Settings::values.use_docked_mode.SetValue(Settings::ConsoleMode::Handheld);\n'
-                       '        if (std::string_view(profile) == "extreme") {\n'
-                       '            Settings::values.gpu_accuracy.SetValue(Settings::GpuAccuracy::Low);\n'
-                       '        }\n'
+                       '        Settings::values.gpu_accuracy.SetValue(Settings::GpuAccuracy::High);\n'
                        '        LOG_INFO(Frontend, "Web performance profile: {}", profile);\n'
                        '    }')
           p.write_text(s)
@@ -240,6 +238,38 @@ jobs:
                        '        })) {\n'
                        '        return false;\n'
                        '    }')
+          replace_once('        wgpu::FragmentState fragment{};\n'
+                       '        if (fs_module) {',
+                       '        // A vertex-only guest draw can still have bound color targets.\n'
+                       '        // WebGPU needs a fragment stage to declare those attachments.\n'
+                       '        // Preserve their contents using a no-output shader and zero masks.\n'
+                       '        if (!fs_module && num_targets != 0) {\n'
+                       '            fs_module = MakeModule("@fragment fn main() {}", key.Hash());\n'
+                       '            for (size_t i = 0; i < num_targets; ++i) {\n'
+                       '                targets[i].writeMask = wgpu::ColorWriteMask::None;\n'
+                       '                targets[i].blend = nullptr;\n'
+                       '            }\n'
+                       '        }\n'
+                       '        if (num_targets == 0 && !desc.depthStencil) {\n'
+                       '            return false;\n'
+                       '        }\n'
+                       '        wgpu::FragmentState fragment{};\n'
+                       '        if (fs_module) {')
+          p.write_text(s)
+          p = Path('.engine-perf-src/src/core/hle/service/am/frontend/applet_software_keyboard_types.h')
+          s = p.read_text()
+          replace_once('    Version524301 = 0x8000D, // 8.0.0+',
+                       '    Version524301 = 0x8000D, // 8.0.0+\n'
+                       '    Version1048590 = 0x10000E, // observed 0x4C8-byte configuration')
+          p.write_text(s)
+          p = Path('.engine-perf-src/src/core/hle/service/am/frontend/applet_software_keyboard.cpp')
+          s = p.read_text()
+          replace_once('    case SwkbdAppletVersion::Version524301:',
+                       '    case SwkbdAppletVersion::Version524301:\n'
+                       '    case SwkbdAppletVersion::Version1048590:')
+          replace_once('    PushOutData(std::make_shared<IStorage>(system, std::move(out_data)));\n\n    ExitKeyboard();',
+                       '    LOG_INFO(Service_AM, "Web keyboard: normal result submitted ({} UTF-16 units)", submitted_text.size());\n'
+                       '    PushOutData(std::make_shared<IStorage>(system, std::move(out_data)));\n\n    ExitKeyboard();')
           p.write_text(s)
           PY
       - name: Compile experimental performance WASM
@@ -267,7 +297,7 @@ jobs:
           node --input-type=module -e '
             import { writeRuntimeManifest } from "./scripts/runtime-manifest.mjs";
             await writeRuntimeManifest("web/runtime/performance", ".engine-perf-src", {
-              engineRevision: "d358e857c4-perf-v1", build: "release"
+              engineRevision: "d358e857c4-perf-v2", build: "release"
             });'
           EDEN_TEST_RUNTIME=runtime/performance node tests/web_artifact_smoke.cjs
           node --check web/app.js
@@ -277,7 +307,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .engine-performance-runtime
-          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v1
+          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v2
       # One place for the deployed version: package.json version, this commit and the engine revision.
       - name: Write version
         run: |

@@ -14,7 +14,7 @@ import { setupAudio } from './audio.js';
 import { setupCamera } from './camera.js';
 import { createFrameWatchdog } from './frame-watchdog.js';
 import { isArchive, openArchive, storedRomSlice } from './archive.js';
-import { CPU_CORES, activeCore, coreBackend, coreEnvironment, findCore, runtimeBase, storeCore } from './cores.js?v=14.2';
+import { CPU_CORES, activeCore, coreBackend, coreEnvironment, findCore, runtimeBase, storeCore } from './cores.js?v=14.3';
 import {
   restoreSaves,
   watchSaves,
@@ -430,7 +430,7 @@ async function showVersion() {
     element.textContent = 'unknown';
     return;
   }
-  const runtimeInfo = await fetch(runtimeBase(runningCore) + 'runtime.json?v=14.2', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  const runtimeInfo = await fetch(runtimeBase(runningCore) + 'runtime.json?v=14.3', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
   const parts = [info.version, `web ${info.webRevision}`, `engine ${runtimeInfo?.engineRevision ?? info.engineRevision}`, runningCore.name];
   if (info.local) parts.push(info.build === 'dev' ? 'local dev build' : 'local');
   element.textContent = parts.join(' · ');
@@ -443,7 +443,7 @@ function loadRuntimeScript() {
   if (typeof createEdenModule === 'function') return Promise.resolve();
   return new Promise(resolve => {
     const script = document.createElement('script');
-    script.src = `${runtimeBase(runningCore)}eden.js?v=14.2`;
+    script.src = `${runtimeBase(runningCore)}eden.js?v=14.3`;
     script.onload = script.onerror = () => resolve();
     document.body.append(script);
   });
@@ -511,7 +511,7 @@ async function initWasmCoreOnce() {
     diagnostics.stage('init');
     edenModule = await createEdenModule({
       canvas,
-      locateFile: (path) => runtimeBase(runningCore) + path + '?v=14.2',
+      locateFile: (path) => runtimeBase(runningCore) + path + '?v=14.3',
       preRun: [coreEnvironment(runningCore)],
       print: (text) => receiveEngineLog(text, false),
       printErr: (text) => receiveEngineLog(text, true),
@@ -647,7 +647,7 @@ function pollStatus() {
   btnPause.disabled = !isRunning;
   btnReset.disabled = !(isRunning || isPaused);
   btnStep.disabled = true;
-  if (isRunning) attachPipStream();
+  if (isRunning && !runningCore.profile) attachPipStream();
   if (state !== lastState) {
     lastState = state;
     if (state === 1) peakFps = 0;
@@ -977,7 +977,11 @@ async function togglePictureInPicture() {
       await document.exitPictureInPicture();
       return;
     }
-    if (pipVideo.readyState < 1) return;
+    if (pipVideo.readyState < 1) {
+      attachPipStream();
+      log('PiP 준비 중: 영상이 준비되면 다시 누르세요.', 'ui');
+      return;
+    }
     if (fullscreenElement()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
     await pipVideo.requestPictureInPicture();
   } catch (err) {
@@ -1001,8 +1005,8 @@ pipVideo.addEventListener('play', () => {
 });
 
 if (canPip) {
-  btnPip.disabled = true;
-  btnPipStage.disabled = true;
+  btnPip.disabled = false;
+  btnPipStage.disabled = false;
   btnPip.addEventListener('click', togglePictureInPicture);
   btnPipStage.addEventListener('click', togglePictureInPicture);
   document.getElementById('btn-pip-return').addEventListener('click', togglePictureInPicture);
@@ -1535,7 +1539,7 @@ coreApply.addEventListener('click', () => {
   storeCore(coreSelect.value);
   const url = new URL(location.href);
   url.searchParams.set('core', coreSelect.value);
-  url.searchParams.set('v', '14.2');
+  url.searchParams.set('v', '14.3');
   location.replace(url);
 });
 document.getElementById('profile-actual').textContent = runningCore.profile ? '엔진 확인 대기' : '기본 코어';
