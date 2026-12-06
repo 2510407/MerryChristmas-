@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Eden Web — Nintendo Switch Emulator</title>
   <!-- GitHub Pages Cross-Origin Isolation (enables SharedArrayBuffer & pthreads) -->
   <script src="coi-serviceworker.js"></script>
@@ -15,7 +15,7 @@
       <span></span><span></span><span></span>
     </button>
     <h1><span class="switch-logo" aria-hidden="true"><span class="joycon-left"></span><span class="joycon-right"></span></span> Eden Web</h1>
-    <p>Nintendo Switch Emulator — WebAssembly Port</p>
+    <p>Nintendo Switch · Browser emulator</p>
     <div id="wasm-badge" class="status-badge checking">
       <span class="indicator"></span>
       <span id="wasm-status-text">Loading WASM...</span>
@@ -89,10 +89,10 @@
 
               <div id="drop-zone" class="drop-zone">
                 <div class="drop-prompt">
-                  <div class="upload-art">⚡</div>
-                  <h2>Drop Nintendo Switch ROM</h2>
+                  <div class="upload-art" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6m-3-3h6"/></svg></div>
+                  <h2>Ready to play</h2>
                   <p>Supports decrypted <strong>.nsp</strong>, <strong>.xci</strong>, and homebrew <strong>.nro</strong>, or an archive holding one (<strong>.zip</strong>, <strong>.7z</strong>, <strong>.rar</strong>, <strong>.tar</strong>, …)</p>
-                  <button type="button" id="browse-btn" class="btn btn-primary">Select ROM File</button>
+                  <button type="button" id="browse-btn" class="btn btn-primary">Open game</button>
                 </div>
               </div>
 
@@ -143,7 +143,7 @@
           </div>
         </div>
         <p class="canvas-caption">
-          Canvas 1280×720 — Switch handheld resolution
+          1280 × 720 · Handheld display
           <span id="fps"></span>
         </p>
       </div>
