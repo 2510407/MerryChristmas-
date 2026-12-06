@@ -39,6 +39,79 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download runtime --repo "Shubin123/eden_web" --dir web/runtime --pattern 'eden.*' --pattern 'eden_archive.*' --pattern runtime.json
+      # Build the controller-fixed engine from the exact upstream revision. Never publish a
+      # partial build: a failed compile leaves the previous Pages deployment untouched.
+      - name: Cache controller-fixed runtime
+        id: input_runtime
+        uses: actions/cache@v4
+        with:
+          path: .engine-input-runtime
+          key: eden-input-linux-emsdk-6.0.9-d358e857c49d-v1
+      - name: Check out pinned engine
+        if: steps.input_runtime.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: Shubin123/eden_emscripten
+          ref: d358e857c49d26b078acfb6c4273d732d77904d3
+          path: .engine-src
+          submodules: recursive
+      - name: Apply controller initialization fix
+        if: steps.input_runtime.outputs.cache-hit != 'true'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('.engine-src/src/yuzu_cmd/emscripten_main.cpp')
+          s = p.read_text()
+          def replace_once(old, new):
+              global s
+              if s.count(old) != 1:
+                  raise RuntimeError('Controller patch anchor mismatch: ' + old)
+              s = s.replace(old, new, 1)
+          replace_once('    Settings::values.udp_input_servers.SetValue("");',
+                       '    Settings::values.udp_input_servers.SetValue("");\n'
+                       '    auto& primary = Settings::values.players.GetValue()[0];\n'
+                       '    primary.connected = true;\n'
+                       '    primary.controller_type = Settings::ControllerType::ProController;')
+          replace_once('        system.HIDCore().ReloadInputDevices();',
+                       '        system.HIDCore().ReloadInputDevices();\n'
+                       '        SetPlayerConnected(0, true);\n'
+                       '        if (const auto* pad = system.HIDCore().GetEmulatedControllerByIndex(0)) {\n'
+                       '            LOG_INFO(Frontend, "Web input P1 connected: {}", pad->IsConnected(false));\n'
+                       '        }')
+          replace_once('        if (player < 1 || player >= 8) {',
+                       '        if (player < 0 || player >= 8) {')
+          replace_once('    void SetButton(int player, int button, bool pressed) {',
+                       '    void SetButton(int player, int button, bool pressed) {\n'
+                       '        static unsigned input_log_count = 0;\n'
+                       '        if (input_log_count++ < 24) {\n'
+                       '            LOG_INFO(Frontend, "Web input received: player {} button {} pressed {}", player + 1, button, pressed);\n'
+                       '        }')
+          p.write_text(s)
+          PY
+      - name: Build controller-fixed WASM
+        if: steps.input_runtime.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake pkg-config
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          cd "$RUNNER_TEMP/emsdk"
+          ./emsdk install 6.0.9
+          ./emsdk activate 6.0.9
+          source ./emsdk_env.sh
+          cd "$GITHUB_WORKSPACE/.engine-src"
+          EDEN_CONFIGURE_ONLY=1 bash tools/web/build.sh
+          cmake --build build-web --target eden_web --parallel 2
+          mkdir -p "$GITHUB_WORKSPACE/.engine-input-runtime"
+          cp build-web/bin/eden.js build-web/bin/eden.wasm "$GITHUB_WORKSPACE/.engine-input-runtime/"
+      - name: Install controller-fixed runtime
+        run: |
+          cp .engine-input-runtime/eden.js .engine-input-runtime/eden.wasm web/runtime/
+          node --input-type=module -e '
+            import { writeRuntimeManifest } from "./scripts/runtime-manifest.mjs";
+            await writeRuntimeManifest("web/runtime", ".engine-src", {
+              engineRevision: "d358e857c4-input-v1",
+              build: "release"
+            });'
       # Optional engine builds for cores that run on them (web/cores.js `runtime`), one release each.
       - name: Download runtime variants
         env:
