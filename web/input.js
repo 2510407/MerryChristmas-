@@ -67,6 +67,10 @@ export function setupInput(getModule) {
   const emptyState = () => ({ buttons: new Set(), sticks: [[0, 0], [0, 0]] });
   const sent = Array.from({ length: MAX_PLAYERS }, emptyState);
   let sentModule = null;
+  const holdUntil = Array.from({ length: MAX_PLAYERS }, () => new Map());
+  let releaseTimer = null;
+  let inputError = false;
+  const MIN_PRESS_MS = 250;
 
   function source(name, player = 0) {
     if (!sources.has(name)) sources.set(name, { player, ...emptyState() });
@@ -80,6 +84,8 @@ export function setupInput(getModule) {
       sentModule = module;
       sent.forEach((state, player) => { sent[player] = emptyState(); });
       connected.clear();
+      holdUntil.forEach(map => map.clear());
+      inputError = false;
     }
     const players = Array.from({ length: MAX_PLAYERS }, emptyState);
     for (const state of sources.values()) {
@@ -87,13 +93,28 @@ export function setupInput(getModule) {
       state.buttons.forEach(button => target.buttons.add(button));
       state.sticks.forEach(([x, y], i) => { target.sticks[i][0] += x; target.sticks[i][1] += y; });
     }
+    const now = performance.now();
+    let nextRelease = Infinity;
     players.forEach(({ buttons, sticks }, player) => {
       const last = sent[player];
       if (player > 0 && (buttons.size || sticks.some(([x, y]) => x || y))) connect(module, player);
       for (const button of new Set([...buttons, ...last.buttons])) {
-        const pressed = buttons.has(button);
+        let pressed = buttons.has(button);
+        const deadlines = holdUntil[player];
+        if (module && pressed && !last.buttons.has(button)) deadlines.set(button, now + MIN_PRESS_MS);
+        if (module && !pressed && last.buttons.has(button) && (deadlines.get(button) ?? 0) > now) {
+          nextRelease = Math.min(nextRelease, deadlines.get(button));
+          buttons.add(button);
+          pressed = true;
+        }
         if (pressed === last.buttons.has(button)) continue;
-        module?._eden_set_button(player, button, pressed ? 1 : 0);
+        if (!pressed) deadlines.delete(button);
+        if (module) {
+          try {
+            module._eden_set_button(player, button, pressed ? 1 : 0);
+            console.debug('[Eden input] button', player, button, pressed);
+          } catch (error) { if (!inputError) console.error('[Eden input] button dispatch failed', error); inputError = true; }
+        }
         if (player === 0) document.querySelector(BUTTON_SELECTORS[button])?.classList.toggle('pressed', pressed);
       }
       last.buttons = buttons;
@@ -102,7 +123,10 @@ export function setupInput(getModule) {
         if (length > 1) { x /= length; y /= length; }
         if (x === last.sticks[i][0] && y === last.sticks[i][1]) return;
         last.sticks[i] = [x, y];
-        module?._eden_set_stick(player, i, x, y);
+        if (module) {
+          try { module._eden_set_stick(player, i, x, y); }
+          catch (error) { if (!inputError) console.error('[Eden input] stick dispatch failed', error); inputError = true; }
+        }
         const knob = player === 0 ? document.querySelector(STICK_SELECTORS[i]) : null;
         if (knob) {
           knob.style.translate = x || y ? `${x * 25}% ${-y * 25}%` : '';
@@ -110,6 +134,8 @@ export function setupInput(getModule) {
         }
       });
     });
+    clearTimeout(releaseTimer);
+    if (Number.isFinite(nextRelease)) releaseTimer = setTimeout(flush, Math.max(1, nextRelease - performance.now()));
   }
 
   // Players 2 to 8 are plugged in when a gamepad assigned to them is first used.
@@ -156,12 +182,14 @@ export function setupInput(getModule) {
     const release = () => { pointer.buttons.delete(Number(button)); flush(); };
     element.addEventListener('pointerdown', e => {
       e.preventDefault();
-      element.setPointerCapture(e.pointerId);
+      try { element.setPointerCapture(e.pointerId); } catch {}
       pointer.buttons.add(Number(button));
       flush();
     });
     element.addEventListener('pointerup', release);
     element.addEventListener('pointercancel', release);
+    element.addEventListener('lostpointercapture', release);
+    element.style.touchAction = 'none';
   }
   // On-screen sticks: drag from the stick's centre.
   STICK_SELECTORS.forEach((selector, stick) => {
@@ -177,7 +205,7 @@ export function setupInput(getModule) {
     const release = () => { origin = null; pointer.sticks[stick] = [0, 0]; flush(); };
     element.addEventListener('pointerdown', e => {
       e.preventDefault();
-      element.setPointerCapture(e.pointerId);
+      try { element.setPointerCapture(e.pointerId); } catch {}
       const rect = element.getBoundingClientRect();
       origin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
       move(e);
@@ -185,6 +213,7 @@ export function setupInput(getModule) {
     element.addEventListener('pointermove', move);
     element.addEventListener('pointerup', release);
     element.addEventListener('pointercancel', release);
+    element.addEventListener('lostpointercapture', release);
     element.style.touchAction = 'none';
   });
 
