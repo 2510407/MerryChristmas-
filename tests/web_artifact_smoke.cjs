@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
 const webDir = path.join(root, 'web');
-const runtimeDir = path.join(webDir, 'runtime');
+const runtimeDir = path.join(webDir, process.env.EDEN_TEST_RUNTIME || 'runtime');
 
 // C API used by web/app.js.
 const expectedExports = [

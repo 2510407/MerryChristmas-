@@ -16,7 +16,7 @@ if (!siteArg) {
 }
 const site = siteArg.endsWith('/') ? siteArg : `${siteArg}/`;
 const web = fileURLToPath(new URL('../web/', import.meta.url));
-const RUNTIME = ['runtime/eden.js', 'runtime/eden.wasm', 'runtime/eden_archive.js', 'runtime/eden_archive.wasm'];
+const RUNTIME = ['runtime/eden.js', 'runtime/eden.wasm', 'runtime/eden_archive.js', 'runtime/eden_archive.wasm', 'runtime/performance/eden.js', 'runtime/performance/eden.wasm', 'runtime/performance/runtime.json'];
 
 const widgets = html => [...html.matchAll(/data-widget="([^"]+)"/g)].map(m => m[1]);
 const expectedWidgets = widgets(await readFile(path.join(web, 'index.html'), 'utf8'));

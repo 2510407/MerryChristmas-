@@ -171,6 +171,113 @@ jobs:
         with:
           path: .engine-input-runtime
           key: eden-input-linux-emsdk-6.0.9-d358e857c49d-v1
+      - name: Restore experimental performance runtime
+        id: perf_runtime
+        uses: actions/cache/restore@v4
+        with:
+          path: .engine-performance-runtime
+          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v1
+      - name: Check out performance engine source
+        if: steps.perf_runtime.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: Shubin123/eden_emscripten
+          ref: d358e857c49d26b078acfb6c4273d732d77904d3
+          path: .engine-perf-src
+          submodules: recursive
+      - name: Apply performance and controller patches
+        if: steps.perf_runtime.outputs.cache-hit != 'true'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('.engine-perf-src/src/yuzu_cmd/emscripten_main.cpp')
+          s = p.read_text()
+          def replace_once(old, new):
+              global s
+              if s.count(old) != 1:
+                  raise RuntimeError('Controller patch anchor mismatch: ' + old)
+              s = s.replace(old, new, 1)
+          replace_once('    Settings::values.udp_input_servers.SetValue("");',
+                       '    Settings::values.udp_input_servers.SetValue("");\n'
+                       '    auto& primary = Settings::values.players.GetValue()[0];\n'
+                       '    primary.connected = true;\n'
+                       '    primary.controller_type = Settings::ControllerType::ProController;')
+          replace_once('        system.HIDCore().ReloadInputDevices();',
+                       '        system.HIDCore().ReloadInputDevices();\n'
+                       '        SetPlayerConnected(0, true);\n'
+                       '        if (const auto* pad = system.HIDCore().GetEmulatedControllerByIndex(0)) {\n'
+                       '            LOG_INFO(Frontend, "Web input P1 connected: {}", pad->IsConnected(false));\n'
+                       '        }')
+          replace_once('        if (player < 1 || player >= 8) {',
+                       '        if (player < 0 || player >= 8) {')
+          replace_once('    void SetButton(int player, int button, bool pressed) {',
+                       '    void SetButton(int player, int button, bool pressed) {\n'
+                       '        static unsigned input_log_count = 0;\n'
+                       '        if (input_log_count++ < 24) {\n'
+                       '            LOG_INFO(Frontend, "Web input received: player {} button {} pressed {}", player + 1, button, pressed);\n'
+                       '        }')
+          replace_once('    primary.controller_type = Settings::ControllerType::ProController;',
+                       '    primary.controller_type = Settings::ControllerType::ProController;\n'
+                       '    if (const char* profile = std::getenv("EDEN_WEB_PERF")) {\n'
+                       '        Settings::values.use_docked_mode.SetValue(Settings::ConsoleMode::Handheld);\n'
+                       '        if (std::string_view(profile) == "extreme") {\n'
+                       '            Settings::values.gpu_accuracy.SetValue(Settings::GpuAccuracy::Low);\n'
+                       '        }\n'
+                       '        LOG_INFO(Frontend, "Web performance profile: {}", profile);\n'
+                       '    }')
+          p.write_text(s)
+          p = Path('.engine-perf-src/src/video_core/renderer_webgpu/wgpu_pipeline_cache.cpp')
+          s = p.read_text()
+          replace_once('    static u32 dumped_modules = 0; // TEMP-DEBUG\n'
+                       '    if (dumped_modules++ < 6 || Settings::values.dump_guest_shaders.GetValue()) {',
+                       '    if (Settings::values.dump_guest_shaders.GetValue()) {')
+          replace_once('bool GraphicsPipeline::Translate(const VariantKey& variant_key, Variant& variant, bool infos_only) {',
+                       'bool GraphicsPipeline::Translate(const VariantKey& variant_key, Variant& variant, bool infos_only) {\n'
+                       '    // WebGPU rejects render pipelines without any color or depth attachment.\n'
+                       '    if (!infos_only && variant_key.depth_format == wgpu::TextureFormat::Undefined &&\n'
+                       '        std::ranges::all_of(variant_key.color_formats, [](auto format) {\n'
+                       '            return format == wgpu::TextureFormat::Undefined;\n'
+                       '        })) {\n'
+                       '        return false;\n'
+                       '    }')
+          p.write_text(s)
+          PY
+      - name: Compile experimental performance WASM
+        if: steps.perf_runtime.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake pkg-config glslang-tools spirv-tools
+          if [ ! -f "$RUNNER_TEMP/emsdk/emsdk_env.sh" ]; then
+            git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          fi
+          cd "$RUNNER_TEMP/emsdk"
+          ./emsdk install 6.0.9
+          ./emsdk activate 6.0.9
+          source ./emsdk_env.sh
+          cd "$GITHUB_WORKSPACE/.engine-perf-src"
+          EDEN_CONFIGURE_ONLY=1 bash tools/web/build.sh
+          cmake --build build-web --target eden_web --parallel 2
+          mkdir -p "$GITHUB_WORKSPACE/.engine-performance-runtime"
+          cp build-web/bin/eden.js build-web/bin/eden.wasm "$GITHUB_WORKSPACE/.engine-performance-runtime/"
+      - name: Install and verify experimental runtime
+        run: |
+          mkdir -p web/runtime/performance
+          cp .engine-performance-runtime/eden.js .engine-performance-runtime/eden.wasm web/runtime/performance/
+          cp web/runtime/eden_archive.js web/runtime/eden_archive.wasm web/runtime/performance/
+          node --input-type=module -e '
+            import { writeRuntimeManifest } from "./scripts/runtime-manifest.mjs";
+            await writeRuntimeManifest("web/runtime/performance", ".engine-perf-src", {
+              engineRevision: "d358e857c4-perf-v1", build: "release"
+            });'
+          EDEN_TEST_RUNTIME=runtime/performance node tests/web_artifact_smoke.cjs
+          node --check web/app.js
+          node --check web/cores.js
+      - name: Save verified experimental runtime
+        if: steps.perf_runtime.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .engine-performance-runtime
+          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v1
       # One place for the deployed version: package.json version, this commit and the engine revision.
       - name: Write version
         run: |

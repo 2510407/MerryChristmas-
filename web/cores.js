@@ -37,6 +37,20 @@ export const CPU_CORES = [
       { game: 'Pikmin 1', result: 'Boots; stops after the first frame (renderer issue)' },
     ],
   },
+  ...[
+    { id: 'extreme', name: 'V1.4 Extreme (320×180 출력)', output: [320, 180], profile: 'extreme' },
+    { id: 'performance', name: 'V1.4 Performance (640×360 출력)', output: [640, 360], profile: 'performance' },
+    { id: 'balanced', name: 'V1.4 Balanced (960×540 출력)', output: [960, 540], profile: 'balanced' },
+  ].map(preset => ({
+    ...preset, emulator: 'Eden (performance experimental)', available: true,
+    runtime: 'runtime/performance/', backend: 'jit', credits: EDEN_CREDITS,
+    links: ['https://github.com/Shubin123/eden_emscripten'],
+    env: { EDEN_WEB_PERF: preset.profile },
+    summary: '실험적 성능 엔진: 휴대 모드, 낮은 출력 해상도, 불필요한 GPU 파이프라인 및 로그 부하 감소.',
+    pros: ['V1.3 조이콘 수정 포함', '휴대 모드에서 게임 자체의 렌더링 부하 감소 가능', '실제 WebGPU 출력 버퍼 감소'],
+    cons: ['내부 텍스처 해상도 배율은 아직 미지원', 'Extreme은 낮은 GPU 정확도로 그래픽 오류 가능', '실제 게임 FPS 검증 전'],
+    tested: [],
+  })),
   {
     id: 'fused',
     name: 'Wasm JIT, fused build',

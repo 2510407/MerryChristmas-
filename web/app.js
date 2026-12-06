@@ -109,6 +109,26 @@ function log(text, kind = '') {
   if (atBottom) logBox.scrollTop = logBox.scrollHeight;
 }
 
+// In experimental modes, retain critical messages while limiting renderer debug spam.
+const noisyRenderLog = /TEMP-DEBUG|Presenter::Draw|UploadMemory #|AccelerateDisplay|Configure cbuf|Configure tex|WebGPU frame \d|TextureCacheRuntime::BlitImage|WGSL [0-9a-f]{16}:$/i;
+let logWindowStart = 0;
+let logWindowCount = 0;
+function receiveEngineLog(text, stderr) {
+  checkCrashOutput(text);
+  if (runningCore.profile) {
+    const clean = String(text).replace(ANSI_ESCAPE, '');
+    const important = /<Error>|<Critical>|fatal|abort|Failed to allocate fallback buffer|Web input P1 connected|Web input received/i.test(clean);
+    if (!important) {
+      if (noisyRenderLog.test(clean)) return;
+      const now = performance.now();
+      if (now - logWindowStart >= 1000) { logWindowStart = now; logWindowCount = 0; }
+      if (++logWindowCount > 12) return;
+    }
+  }
+  (stderr ? console.error : console.log)('[Eden]', text);
+  log(text);
+}
+
 const diagnostics = setupDiagnostics({
   getModule: () => crashed ? null : edenModule,
   getLog: () => recentLog,
@@ -459,13 +479,17 @@ async function initWasmCoreOnce() {
   }
 
   try {
+    if (runningCore.output) {
+      [canvas.width, canvas.height] = runningCore.output;
+      log(`성능 프리셋: ${runningCore.name} · 출력 버퍼 ${canvas.width}×${canvas.height}`, 'ui');
+    }
     wasmStatusText.textContent = 'Instantiating WASM...';
     diagnostics.stage('init');
     edenModule = await createEdenModule({
       locateFile: (path) => runtimeBase(runningCore) + path,
       preRun: [coreEnvironment(runningCore)],
-      print: (text) => { console.log('[Eden]', text); log(text); checkCrashOutput(text); },
-      printErr: (text) => { console.error('[Eden]', text); log(text); checkCrashOutput(text); },
+      print: (text) => receiveEngineLog(text, false),
+      printErr: (text) => receiveEngineLog(text, true),
       onAbort: (what) => onCrash(`runtime aborted: ${what}`),
     });
     isInitialized = true;
@@ -540,6 +564,7 @@ function showCoreInfo() {
   if (core.id !== runningCore.id) log(`Core mismatch: requested ${runningCore.name}, engine reports ${core.name}.`, 'err');
 }
 
+let previousPerfSample = null;
 let titleInfoRead = false;
 let runningGame = null;
 function showRuntimeInfo(state) {
@@ -561,6 +586,23 @@ function showRuntimeInfo(state) {
   document.getElementById('engine-frames').textContent = String(stats.frames);
   document.getElementById('engine-heap').textContent = `${(stats.heapBytes / 1048576).toFixed(0)} MB`;
   document.getElementById('engine-shaders').textContent = `${stats.shaderCompiles} (${stats.shaderCompileFailures} failed)`;
+  document.getElementById('engine-pipeline').textContent =
+    `${stats.pipelineCacheHits ?? 0} hit / ${stats.pipelineCacheMisses ?? 0} miss · ${stats.pipelineCreationFailures ?? 0} fail`;
+  document.getElementById('engine-shader-ms').textContent =
+    `${Math.round(stats.shaderCompileMs ?? 0)} ms compile · ${Math.round(stats.pipelineCreationMs ?? 0)} ms create (누적)`;
+  const now = performance.now();
+  if (state === 2 && Array.isArray(stats.guestBusyMs)) {
+    if (!previousPerfSample) previousPerfSample = { now, busy: stats.guestBusyMs };
+    const elapsed = now - previousPerfSample.now;
+    if (elapsed >= 1500) {
+      document.getElementById('engine-core-busy').textContent = stats.guestBusyMs.map((v, i) =>
+        `C${i}: ${Math.max(0, Math.min(100, (v - previousPerfSample.busy[i]) / elapsed * 100)).toFixed(0)}%`).join(' · ');
+      previousPerfSample = { now, busy: stats.guestBusyMs };
+    }
+  } else {
+    previousPerfSample = null;
+    document.getElementById('engine-core-busy').textContent = '--';
+  }
   return stats;
 }
 
