@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ko">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -15,7 +15,7 @@
       <span></span><span></span><span></span>
     </button>
     <h1><span class="switch-logo" aria-hidden="true"><span class="joycon-left"></span><span class="joycon-right"></span></span> Eden Web</h1>
-    <p>Nintendo Switch · Browser emulator</p>
+    <p>Nintendo Switch · 웹 에뮬레이터</p>
     <div id="wasm-badge" class="status-badge checking">
       <span class="indicator"></span>
       <span id="wasm-status-text">Loading WASM...</span>
@@ -24,26 +24,26 @@
 
   <aside class="layout-menu" id="layout-menu" hidden aria-label="Layout and settings menu">
     <div class="layout-menu-header">
-      <h2>☰ Layout &amp; Settings</h2>
+      <h2>레이아웃 및 설정</h2>
       <button type="button" class="btn btn-secondary layout-menu-close" id="btn-layout-menu-close" aria-label="Close menu">✕</button>
     </div>
     <div class="speed-control">
       <label for="layout-screen-width">
-        <span>Screen width</span><output id="layout-screen-width-value">60%</output>
+        <span>화면 너비</span><output id="layout-screen-width-value">60%</output>
       </label>
       <input id="layout-screen-width" type="range" min="30" max="100" step="5" value="60"
              aria-label="Screen width as a percentage of the page">
     </div>
     <div class="speed-control">
       <label for="layout-widget-width">
-        <span>Widget width</span><output id="layout-widget-width-value">18%</output>
+        <span>위젯 너비</span><output id="layout-widget-width-value">18%</output>
       </label>
       <input id="layout-widget-width" type="range" min="10" max="50" step="1" value="18"
              aria-label="Minimum widget width as a percentage of the page">
     </div>
     <div class="speed-control">
       <label for="layout-gap">
-        <span>Spacing</span><output id="layout-gap-value">12px</output>
+        <span>간격</span><output id="layout-gap-value">12px</output>
       </label>
       <input id="layout-gap" type="range" min="4" max="28" step="2" value="12" aria-label="Spacing between widgets">
     </div>
@@ -54,7 +54,7 @@
     <h3 class="layout-menu-subhead">Widgets</h3>
     <ul class="layout-widget-list" id="layout-widget-list"></ul>
     <div class="mode-help">Drag a widget by its title to move it, drag its corner to resize it, or use the buttons here. Double-click a corner to reset that widget's size.</div>
-    <button type="button" class="btn btn-primary" id="btn-layout-reset" style="margin-top:10px;">↺ Reset to default layout</button>
+    <button type="button" class="btn btn-primary" id="btn-layout-reset" style="margin-top:10px;">기본 레이아웃 복원</button>
 
     <h3 class="layout-menu-subhead">Where to change settings</h3>
     <div class="mode-help">Every setting lives in a widget. Press → to show and jump to it, even if you hid or collapsed it.</div>
@@ -67,7 +67,14 @@
   </aside>
   <div class="layout-menu-backdrop" id="layout-menu-backdrop" hidden></div>
 
-  <div class="main-layout">
+  <nav class="workspace-nav" aria-label="작업 공간">
+<button type="button" data-section="play" aria-pressed="true">게임 플레이</button>
+<button type="button" data-section="library" aria-pressed="false">게임 · 저장</button>
+<button type="button" data-section="settings" aria-pressed="false">설정</button>
+<button type="button" data-section="diagnostics" aria-pressed="false">성능 · 진단</button>
+<button type="button" data-section="all" aria-pressed="false">전체 위젯</button>
+</nav>
+<div class="main-layout" data-section="play">
     <div class="controls-panel" id="widget-grid">
       <div class="canvas-panel">
         <div id="screen-stage" class="screen-stage">
@@ -90,9 +97,9 @@
               <div id="drop-zone" class="drop-zone">
                 <div class="drop-prompt">
                   <div class="upload-art" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6m-3-3h6"/></svg></div>
-                  <h2>Ready to play</h2>
+                  <h2>게임을 시작하세요</h2>
                   <p>Supports decrypted <strong>.nsp</strong>, <strong>.xci</strong>, and homebrew <strong>.nro</strong>, or an archive holding one (<strong>.zip</strong>, <strong>.7z</strong>, <strong>.rar</strong>, <strong>.tar</strong>, …)</p>
-                  <button type="button" id="browse-btn" class="btn btn-primary">Open game</button>
+                  <button type="button" id="browse-btn" class="btn btn-primary">게임 열기</button>
                 </div>
               </div>
 
@@ -143,14 +150,14 @@
           </div>
         </div>
         <p class="canvas-caption">
-          1280 × 720 · Handheld display
+          1280 × 720 · 휴대 모드
           <span id="fps"></span>
         </p>
       </div>
 
       <div class="card" data-widget="renderer"
            data-settings="screen scaling (smooth or pixelated), aspect fit, Joy-Con frame">
-        <h2>Renderer</h2>
+        <h2>그래픽</h2>
         <div class="stat-row"><span class="label">Backend</span><span id="renderer-backend" class="value">Waiting for core</span></div>
         <div class="stat-row"><span class="label">GPU</span><span id="gpu-adapter" class="value">Checking...</span></div>
         <div class="stat-row"><span class="label">Canvas</span><span id="canvas-size" class="value">1280×720</span></div>
@@ -175,7 +182,7 @@
 
       <div class="card" id="emulation-card" data-widget="emulation"
            data-settings="emulation core (Eden's Wasm JIT or IR interpreter, and other Switch emulators) with the benefits, downsides, tested games and credits of each">
-        <h2>⚙️ Emulation core</h2>
+        <h2>에뮬레이션 코어</h2>
         <label for="cpu-core" class="mode-help field-label">Emulation core</label>
         <select id="cpu-core" class="renderer-select" aria-label="Emulation core"></select>
         <p id="cpu-core-recommendation" class="mode-help" hidden></p>
@@ -202,7 +209,7 @@
 
       <div class="card" id="recovery-card" data-widget="crash-recovery"
            data-settings="restart crashed games from the last save point, download or clear crash reports">
-        <h2>🛟 Crash recovery</h2>
+        <h2>충돌 복구</h2>
         <label class="mode-help audio-toggle">
           <input type="checkbox" id="auto-restart" checked>
           Restart the game from the last save point if it crashes or freezes
@@ -218,7 +225,7 @@
 
       <div class="card" id="compat-card" data-widget="compatibility"
            data-settings="per-game compatibility: results by core and engine version, the recommended core, your own rating, import, export or clear results">
-        <h2>📊 Compatibility</h2>
+        <h2>호환성</h2>
         <label for="compat-game" class="mode-help field-label">Game</label>
         <select id="compat-game" class="renderer-select" aria-label="Game" disabled></select>
         <p id="compat-recommendation" class="mode-help">No results yet.</p>
@@ -243,7 +250,7 @@
 
       <div class="card" id="rom-card" data-widget="rom"
            data-settings="choose a ROM (.nsp, .xci, .nro, .nca, .nso, or a .zip/.7z/.rar/.tar archive of one) or drop it on the screen">
-        <h2>📂 ROM File</h2>
+        <h2>게임 파일</h2>
         <input type="file" id="file-input" accept=".nsp,.xci,.nro,.nca,.nso,.zip,.7z,.rar,.tar,.tgz,.tbz,.tbz2,.txz,.tzst,.gz,.bz2,.xz,.lzma,.zst,.lz,.lz4,.cab,.cpio">
         <label for="file-input" class="file-label" id="file-label">Choose a Switch ROM file...</label>
         <div class="stat-row"><span class="label">Title</span><span id="title-name" class="value">None</span></div>
@@ -255,7 +262,7 @@
 
       <div class="card" id="system-files-card" data-widget="system-files"
            data-settings="add or clear prod.keys, title.keys and firmware">
-        <h2>🔑 System Files</h2>
+        <h2>시스템 파일</h2>
         <div class="stat-row"><span class="label">Status</span><span id="system-files-tag" class="value">Checking...</span></div>
         <div class="stat-row"><span class="label">prod.keys</span><span id="sys-prod-keys" class="value">--</span></div>
         <div class="stat-row"><span class="label">title.keys</span><span id="sys-title-keys" class="value">--</span></div>
@@ -272,7 +279,7 @@
 
       <div class="card" data-widget="controls"
            data-settings="run, pause, reset, keyboard map">
-        <h2>▶ Controls</h2>
+        <h2>실행 및 조작</h2>
         <button class="btn btn-secondary" id="btn-play" disabled>▶ Run / Resume</button>
         <button class="btn btn-secondary" id="btn-pause" disabled>⏸ Pause</button>
         <button class="btn btn-success" id="btn-step" disabled title="Not supported by the engine yet">Step Frame</button>
@@ -295,7 +302,7 @@
 
       <div class="card" id="fullscreen-card" data-widget="fullscreen"
            data-settings="fullscreen, picture-in-picture, keep the Joy-Con frame in fullscreen">
-        <h2>⛶ Fullscreen</h2>
+        <h2>화면 모드</h2>
         <button type="button" class="btn btn-secondary" id="btn-fullscreen">⛶ Fullscreen</button>
         <button type="button" class="btn btn-secondary" id="btn-pip">⧉ Picture-in-picture</button>
         <label class="mode-help audio-toggle">
@@ -307,7 +314,7 @@
       </div>
 
       <div class="card" id="performance-card" data-widget="performance">
-        <h2>📊 Performance</h2>
+        <h2>성능</h2>
         <div class="stat-row"><span class="label">State</span><span id="wasm-state" class="value">Loading</span></div>
         <div class="stat-row"><span class="label">Game FPS</span><span id="fps-counter" class="value highlight">--</span></div>
         <div class="stat-row"><span class="label">System FPS</span><span id="system-fps" class="value">--</span></div>
@@ -320,7 +327,7 @@
 
       <div class="card" id="speed-card" data-widget="speed"
            data-settings="speed limit: capped at normal speed, 200% or 300%, or uncapped (Alt+U)">
-        <h2>⏩ Speed</h2>
+        <h2>속도</h2>
         <div class="stat-row"><span class="label">Mode</span><span id="speed-mode" class="value highlight">--</span></div>
         <div class="stat-row"><span class="label">Game FPS</span><span id="speed-fps" class="value">--</span></div>
         <div class="stat-row"><span class="label">Peak FPS</span><span id="speed-peak" class="value">--</span></div>
@@ -337,7 +344,7 @@
 
       <div class="card" id="audio-card" data-widget="audio"
            data-settings="game sound, mute and volume">
-        <h2>🔊 Audio</h2>
+        <h2>오디오</h2>
         <button type="button" class="btn btn-secondary" id="btn-sound" disabled>🔇 Sound: waiting</button>
         <div class="speed-control">
           <label for="audio-volume">
@@ -352,7 +359,7 @@
 
       <div class="card" id="gamepads-card" data-widget="gamepads"
            data-settings="game controllers, button layout, multiplayer and rumble">
-        <h2>🎮 Gamepads</h2>
+        <h2>게임패드</h2>
         <ul id="gamepad-list" class="gamepad-list" aria-live="polite"></ul>
         <label for="gamepad-layout" class="mode-help field-label">Button layout</label>
         <select id="gamepad-layout" class="renderer-select" aria-label="Gamepad button layout">
@@ -373,7 +380,7 @@
 
       <div class="card" id="camera-card" data-widget="camera"
            data-settings="webcam for the Joy-Con IR camera">
-        <h2>📷 Camera</h2>
+        <h2>카메라</h2>
         <button type="button" class="btn btn-secondary" id="btn-camera">📷 Start camera</button>
         <label for="camera-device" class="mode-help field-label">Device</label>
         <select id="camera-device" class="renderer-select" aria-label="Camera device" disabled></select>
@@ -385,7 +392,7 @@
 
       <div class="card" id="local-play-card" data-widget="local-play"
            data-settings="local wireless linking (not available yet)">
-        <h2>📡 Local Play</h2>
+        <h2>로컬 플레이</h2>
         <div class="stat-row"><span class="label">Status</span><span class="value">Not available</span></div>
         <div class="mode-help" style="margin-top:6px;">
           Switch local wireless (LDN) is not wired up in the browser core yet. When it is, consoles will link
@@ -395,7 +402,7 @@
 
       <div class="card" id="save-state-card" data-widget="save-states"
            data-settings="save slots per game; in-game save import and export">
-        <h2>Saves</h2>
+        <h2>저장 데이터</h2>
         <div class="save-toolbar">
           <select id="save-state-slot" class="renderer-select" aria-label="Save slot"></select>
           <button class="btn btn-success" id="btn-save-state" disabled>Save to slot</button>
@@ -424,7 +431,7 @@
       </div>
 
       <div class="card" id="wasm-card" data-widget="wasm">
-        <h2>🧩 WebAssembly</h2>
+        <h2>엔진 정보</h2>
         <div class="stat-row"><span class="label">Version</span><span id="build-version" class="value">--</span></div>
         <div class="stat-row"><span class="label">Binary</span><span id="binary-source-tag" class="value">runtime/eden.wasm</span></div>
         <div class="stat-row"><span class="label">Size</span><span id="wasm-size" class="value">Inspecting...</span></div>
@@ -437,7 +444,7 @@
 
       <div class="card" id="diagnostics-card" data-widget="diagnostics" data-default-span="2"
            data-settings="browser check, build and launch status; download a diagnostic bundle or copy an issue summary">
-        <h2>🩺 Diagnostics</h2>
+        <h2>진단</h2>
         <div class="stat-row"><span class="label">Launch stage</span><span id="diag-stage" class="value">Checking browser</span></div>
         <div id="diag-failure" class="diag-failure" aria-live="polite" hidden></div>
         <h3>Browser check</h3>
@@ -455,7 +462,7 @@
 
       <div class="card" data-widget="log" data-default-span="2"
            data-settings="engine output; copy or clear it">
-        <h2>📋 Log</h2>
+        <h2>로그</h2>
         <div class="log-box" id="log"></div>
         <div class="button-row" style="margin-top:6px;">
           <button type="button" class="btn btn-secondary" id="btn-log-copy">Copy log</button>
@@ -472,6 +479,34 @@
   </footer>
 
   <script src="layout.js"></script>
+  <script>
+  (() => {
+    const workspace = document.querySelector('.main-layout');
+    const nav = document.querySelector('.workspace-nav');
+    const groups = {
+      play: ['rom','controls','performance','audio','fullscreen'],
+      library: ['rom','save-states','compatibility'],
+      settings: ['renderer','emulation','system-files','speed','audio','gamepads','camera','local-play','crash-recovery','fullscreen'],
+      diagnostics: ['performance','wasm','diagnostics','log','compatibility','crash-recovery']
+    };
+    const cards = [...document.querySelectorAll('#widget-grid > [data-widget]')];
+    function select(section) {
+      workspace.dataset.section = section;
+      for (const card of cards) card.classList.toggle('workspace-filtered', section !== 'all' && !groups[section].includes(card.dataset.widget));
+      for (const btn of nav.querySelectorAll('[data-section]')) btn.setAttribute('aria-pressed', String(btn.dataset.section === section));
+      window.dispatchEvent(new Event('resize'));
+    }
+    nav.addEventListener('click', e => {
+      const btn = e.target.closest('button[data-section]');
+      if (btn) select(btn.dataset.section);
+    });
+    const originalReveal = window.EdenLayout?.reveal;
+    if (originalReveal) window.EdenLayout.reveal = id => { select('all'); originalReveal(id); };
+    document.getElementById('layout-settings-guide')?.addEventListener('click', e => { if (e.target.closest('button')) select('all'); }, true);
+    document.getElementById('layout-widget-list')?.addEventListener('change', () => select('all'));
+    select('play');
+  })();
+  </script>
   <script type="module" src="app.js"></script>
 </body>
 </html>
