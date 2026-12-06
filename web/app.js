@@ -14,7 +14,7 @@ import { setupAudio } from './audio.js';
 import { setupCamera } from './camera.js';
 import { createFrameWatchdog } from './frame-watchdog.js';
 import { isArchive, openArchive, storedRomSlice } from './archive.js';
-import { CPU_CORES, activeCore, coreBackend, coreEnvironment, findCore, runtimeBase, storeCore } from './cores.js';
+import { CPU_CORES, activeCore, coreBackend, coreEnvironment, findCore, runtimeBase, storeCore } from './cores.js?v=14.1';
 import {
   restoreSaves,
   watchSaves,
@@ -408,7 +408,8 @@ async function showVersion() {
     element.textContent = 'unknown';
     return;
   }
-  const parts = [info.version, `web ${info.webRevision}`, `engine ${info.engineRevision}`];
+  const runtimeInfo = await fetch(runtimeBase(runningCore) + 'runtime.json?v=14.1', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  const parts = [info.version, `web ${info.webRevision}`, `engine ${runtimeInfo?.engineRevision ?? info.engineRevision}`, runningCore.name];
   if (info.local) parts.push(info.build === 'dev' ? 'local dev build' : 'local');
   element.textContent = parts.join(' · ');
   element.title = info.deployedAt ? `Deployed ${info.deployedAt}` : 'Served locally';
@@ -420,7 +421,7 @@ function loadRuntimeScript() {
   if (typeof createEdenModule === 'function') return Promise.resolve();
   return new Promise(resolve => {
     const script = document.createElement('script');
-    script.src = `${runtimeBase(runningCore)}eden.js`;
+    script.src = `${runtimeBase(runningCore)}eden.js?v=14.1`;
     script.onload = script.onerror = () => resolve();
     document.body.append(script);
   });
@@ -486,7 +487,7 @@ async function initWasmCoreOnce() {
     wasmStatusText.textContent = 'Instantiating WASM...';
     diagnostics.stage('init');
     edenModule = await createEdenModule({
-      locateFile: (path) => runtimeBase(runningCore) + path,
+      locateFile: (path) => runtimeBase(runningCore) + path + '?v=14.1',
       preRun: [coreEnvironment(runningCore)],
       print: (text) => receiveEngineLog(text, false),
       printErr: (text) => receiveEngineLog(text, true),
@@ -1508,7 +1509,8 @@ coreApply.addEventListener('click', () => {
   if (isRomLoaded && !confirm('Switching the CPU core reloads the page and stops the running game. Continue?')) return;
   storeCore(coreSelect.value);
   const url = new URL(location.href);
-  url.searchParams.delete('core');
+  url.searchParams.set('core', coreSelect.value);
+  url.searchParams.set('v', '14.1');
   location.replace(url);
 });
 log(`CPU core: ${runningCore.name}`, 'ui');

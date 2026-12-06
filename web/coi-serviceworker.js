@@ -19,7 +19,8 @@ if (typeof window === 'undefined') {
         if (event.request.cache === 'only-if-cached' && event.request.mode !== 'same-origin') return;
 
         event.respondWith((async () => {
-            const response = await fetch(event.request);
+            const fresh = event.request.method === 'GET' && (event.request.mode === 'navigate' || /\.(?:js|css|json)$/.test(requestUrl.pathname));
+            const response = await fetch(event.request, fresh ? { cache: 'no-cache' } : undefined);
             if (response.type === 'opaque' || response.status === 0) return response;
 
             const headers = new Headers(response.headers);
