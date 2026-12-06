@@ -71,6 +71,24 @@ export function setupInput(getModule) {
   let releaseTimer = null;
   let inputError = false;
   const MIN_PRESS_MS = 250;
+  let primaryPlayer = 0;
+  let delivered = 0;
+  const panel = document.getElementById('gamepads-card');
+  const inputTools = document.createElement('div');
+  inputTools.className = 'mode-help';
+  inputTools.innerHTML = '<label for="eden-input-route">입력 대상 (호환성 테스트)</label> <select id="eden-input-route" class="renderer-select"><option value="0">Player 1 (기본)</option><option value="1">Player 2 (Pro Controller)</option></select><p role="status" id="eden-input-status">게임 실행 후 입력을 테스트하세요.</p>';
+  panel?.append(inputTools);
+  const route = inputTools.querySelector('select');
+  const status = inputTools.querySelector('[role=status]');
+  function report(message) { status.textContent = message; }
+  function dispatch(module, name, args, detail) {
+    if (!module) { report('게임 엔진 준비 전'); return; }
+    try {
+      if (typeof module[name] !== 'function') throw new Error('missing ' + name);
+      module[name](...args);
+      report(`${++delivered}회 WASM 호출 · ${detail} (게임 수신은 미확인)`);
+    } catch (error) { report(`입력 호출 실패: ${error.message}`); if (!inputError) console.error('[Eden input]', error); inputError = true; }
+  }
 
   function source(name, player = 0) {
     if (!sources.has(name)) sources.set(name, { player, ...emptyState() });
@@ -110,12 +128,9 @@ export function setupInput(getModule) {
         if (pressed === last.buttons.has(button)) continue;
         if (!pressed) deadlines.delete(button);
         if (module) {
-          try {
-            module._eden_set_button(player, button, pressed ? 1 : 0);
-            console.debug('[Eden input] button', player, button, pressed);
-          } catch (error) { if (!inputError) console.error('[Eden input] button dispatch failed', error); inputError = true; }
+          dispatch(module, '_eden_set_button', [player, button, pressed ? 1 : 0], `P${player + 1} 버튼 ${button} ${pressed ? '누름' : '해제'}`);
         }
-        if (player === 0) document.querySelector(BUTTON_SELECTORS[button])?.classList.toggle('pressed', pressed);
+        if (player === primaryPlayer) document.querySelector(BUTTON_SELECTORS[button])?.classList.toggle('pressed', pressed);
       }
       last.buttons = buttons;
       sticks.forEach(([x, y], i) => {
@@ -124,10 +139,9 @@ export function setupInput(getModule) {
         if (x === last.sticks[i][0] && y === last.sticks[i][1]) return;
         last.sticks[i] = [x, y];
         if (module) {
-          try { module._eden_set_stick(player, i, x, y); }
-          catch (error) { if (!inputError) console.error('[Eden input] stick dispatch failed', error); inputError = true; }
+          dispatch(module, '_eden_set_stick', [player, i, x, y], `P${player + 1} 스틱 ${i}`);
         }
-        const knob = player === 0 ? document.querySelector(STICK_SELECTORS[i]) : null;
+        const knob = player === primaryPlayer ? document.querySelector(STICK_SELECTORS[i]) : null;
         if (knob) {
           knob.style.translate = x || y ? `${x * 25}% ${-y * 25}%` : '';
           knob.classList.toggle('pressed', Boolean(x || y));
@@ -142,8 +156,11 @@ export function setupInput(getModule) {
   const connected = new Set();
   function connect(module, player) {
     if (!module || connected.has(player) || typeof module._eden_set_player_connected !== 'function') return;
-    module._eden_set_player_connected(player, 1);
-    connected.add(player);
+    try {
+      module._eden_set_player_connected(player, 1);
+      connected.add(player);
+      report(`P${player + 1} 연결 요청 전송 (게임 수신은 미확인)`);
+    } catch (error) { report(`연결 요청 실패: ${error.message}`); }
   }
 
   // Keyboard. Ignored while typing in a form field.
@@ -227,7 +244,27 @@ export function setupInput(getModule) {
   let polling = false;
   let padsSeen = '';
   const axis = value => (Math.abs(value) < PAD_DEADZONE ? 0 : value);
-  const padPlayer = slot => (prefs.multiplayer ? Math.min(slot, MAX_PLAYERS - 1) : 0);
+  const padPlayer = slot => (prefs.multiplayer ? Math.min(slot, MAX_PLAYERS - 1) : primaryPlayer);
+  route.addEventListener('change', () => {
+    const old = primaryPlayer;
+    primaryPlayer = Number(route.value);
+    heldKeys.clear();
+    keyboard.buttons.clear(); keyboard.sticks = [[0, 0], [0, 0]];
+    pointer.buttons.clear(); pointer.sticks = [[0, 0], [0, 0]];
+    holdUntil[old].clear();
+    keyboard.player = primaryPlayer; pointer.player = primaryPlayer;
+    for (const [name, state] of sources) if (name.startsWith('gamepad') && !prefs.multiplayer) state.player = primaryPlayer;
+    flush();
+    if (old > 0 && old !== primaryPlayer && !prefs.multiplayer) {
+      const module = getModule();
+      if (typeof module?._eden_set_player_connected === 'function') module._eden_set_player_connected(old, 0);
+      connected.delete(old);
+    }
+    if (primaryPlayer > 0) connect(getModule(), primaryPlayer);
+    for (const selector of Object.values(BUTTON_SELECTORS)) document.querySelector(selector)?.classList.remove('pressed');
+    for (const selector of STICK_SELECTORS) { const el = document.querySelector(selector); if (el) { el.style.translate = ''; el.classList.remove('pressed'); } }
+    report(`P${primaryPlayer + 1} 입력 선택됨. 버튼을 눌러 테스트하세요.`);
+  });
 
   function gamepads() {
     return typeof navigator.getGamepads === 'function' ? [...navigator.getGamepads()].filter(Boolean) : [];
