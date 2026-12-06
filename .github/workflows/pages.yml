@@ -1,5 +1,7 @@
 name: Deploy web build to GitHub Pages
 
+# Sole Pages deployment: publish the web directory with the verified runtime.
+
 on:
   push:
     branches: [main]
