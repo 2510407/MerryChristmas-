@@ -150,7 +150,7 @@
           </div>
         </div>
         <p class="canvas-caption">
-          1280 × 720 · 휴대 모드
+          <span id="surface-caption">GPU 출력 확인 대기</span>
           <span id="fps"></span>
         </p>
       </div>
@@ -160,7 +160,10 @@
         <h2>그래픽</h2>
         <div class="stat-row"><span class="label">Backend</span><span id="renderer-backend" class="value">Waiting for core</span></div>
         <div class="stat-row"><span class="label">GPU</span><span id="gpu-adapter" class="value">Checking...</span></div>
-        <div class="stat-row"><span class="label">Canvas</span><span id="canvas-size" class="value">1280×720</span></div>
+        <div class="stat-row"><span class="label">요청 출력</span><span id="canvas-requested" class="value">--</span></div>
+        <div class="stat-row"><span class="label">실제 GPU 출력</span><span id="canvas-surface" class="value">초기화 대기</span></div>
+        <div class="stat-row"><span class="label">Canvas / 표시 크기</span><span id="canvas-size" class="value">--</span></div>
+        <div class="stat-row"><span class="label">엔진 성능 모드</span><span id="profile-actual" class="value">확인 대기</span></div>
         <label for="screen-filter" class="mode-help field-label">Screen scaling</label>
         <select id="screen-filter" class="renderer-select" aria-label="Screen scaling">
           <option value="smooth">Smooth — bilinear filtering</option>
@@ -510,6 +513,6 @@
     select('play');
   })();
   </script>
-  <script type="module" src="app.js?v=14.1"></script>
+  <script type="module" src="app.js?v=14.2"></script>
 </body>
 </html>

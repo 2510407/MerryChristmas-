@@ -14,7 +14,7 @@ import { setupAudio } from './audio.js';
 import { setupCamera } from './camera.js';
 import { createFrameWatchdog } from './frame-watchdog.js';
 import { isArchive, openArchive, storedRomSlice } from './archive.js';
-import { CPU_CORES, activeCore, coreBackend, coreEnvironment, findCore, runtimeBase, storeCore } from './cores.js?v=14.1';
+import { CPU_CORES, activeCore, coreBackend, coreEnvironment, findCore, runtimeBase, storeCore } from './cores.js?v=14.2';
 import {
   restoreSaves,
   watchSaves,
@@ -114,11 +114,21 @@ const noisyRenderLog = /TEMP-DEBUG|Presenter::Draw|UploadMemory #|AccelerateDisp
 let logWindowStart = 0;
 let logWindowCount = 0;
 function receiveEngineLog(text, stderr) {
+  const cleanLine = String(text).replace(ANSI_ESCAPE, '');
+  const surface = cleanLine.match(/WebGPU ready: surface\s+(\d+)\s*x\s*(\d+)/i);
+  const profile = cleanLine.match(/Web performance profile:\s*(\w+)/i);
+  if (surface) {
+    confirmedSurface = [Number(surface[1]), Number(surface[2])];
+    refreshCanvasReadout();
+  }
+  if (profile) {
+    document.getElementById('profile-actual').textContent = profile[1] + ' (엔진 확인)';
+  }
   checkCrashOutput(text);
   if (runningCore.profile) {
     const clean = String(text).replace(ANSI_ESCAPE, '');
     const important = /<Error>|<Critical>|fatal|abort|Failed to allocate fallback buffer|Web input P1 connected|Web input received/i.test(clean);
-    if (!important) {
+    if (!important && !surface && !profile) {
       if (noisyRenderLog.test(clean)) return;
       const now = performance.now();
       if (now - logWindowStart >= 1000) { logWindowStart = now; logWindowCount = 0; }
@@ -381,10 +391,22 @@ async function inspectGpu() {
 }
 
 const canvasSize = document.getElementById('canvas-size');
-new ResizeObserver(() => {
+let confirmedSurface = null;
+function refreshCanvasReadout() {
   const rect = canvas.getBoundingClientRect();
-  canvasSize.textContent = `${canvas.width}×${canvas.height} (shown ${Math.round(rect.width)}×${Math.round(rect.height)})`;
-}).observe(canvas);
+  const desired = runningCore.output ?? [1280, 720];
+  const requested = desired.join('×');
+  const actual = confirmedSurface?.join('×');
+  document.getElementById('canvas-requested').textContent = requested;
+  canvasSize.textContent = `${canvas.width}×${canvas.height} / ${Math.round(rect.width)}×${Math.round(rect.height)}`;
+  document.getElementById('canvas-surface').textContent = actual
+    ? actual + (actual === requested ? ' (확인됨)' : ' (요청과 다름)')
+    : '초기화 대기';
+  document.getElementById('surface-caption').textContent = actual
+    ? `GPU 출력 ${actual}${actual !== requested ? ' · 요청과 다름' : ''}`
+    : `요청 ${requested} · GPU 확인 대기`;
+}
+new ResizeObserver(refreshCanvasReadout).observe(canvas);
 
 document.getElementById('hw-threads').textContent = `${navigator.hardwareConcurrency || '?'} logical cores`;
 
@@ -408,7 +430,7 @@ async function showVersion() {
     element.textContent = 'unknown';
     return;
   }
-  const runtimeInfo = await fetch(runtimeBase(runningCore) + 'runtime.json?v=14.1', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  const runtimeInfo = await fetch(runtimeBase(runningCore) + 'runtime.json?v=14.2', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
   const parts = [info.version, `web ${info.webRevision}`, `engine ${runtimeInfo?.engineRevision ?? info.engineRevision}`, runningCore.name];
   if (info.local) parts.push(info.build === 'dev' ? 'local dev build' : 'local');
   element.textContent = parts.join(' · ');
@@ -421,7 +443,7 @@ function loadRuntimeScript() {
   if (typeof createEdenModule === 'function') return Promise.resolve();
   return new Promise(resolve => {
     const script = document.createElement('script');
-    script.src = `${runtimeBase(runningCore)}eden.js?v=14.1`;
+    script.src = `${runtimeBase(runningCore)}eden.js?v=14.2`;
     script.onload = script.onerror = () => resolve();
     document.body.append(script);
   });
@@ -482,12 +504,14 @@ async function initWasmCoreOnce() {
   try {
     if (runningCore.output) {
       [canvas.width, canvas.height] = runningCore.output;
+      refreshCanvasReadout();
       log(`성능 프리셋: ${runningCore.name} · 출력 버퍼 ${canvas.width}×${canvas.height}`, 'ui');
     }
     wasmStatusText.textContent = 'Instantiating WASM...';
     diagnostics.stage('init');
     edenModule = await createEdenModule({
-      locateFile: (path) => runtimeBase(runningCore) + path + '?v=14.1',
+      canvas,
+      locateFile: (path) => runtimeBase(runningCore) + path + '?v=14.2',
       preRun: [coreEnvironment(runningCore)],
       print: (text) => receiveEngineLog(text, false),
       printErr: (text) => receiveEngineLog(text, true),
@@ -611,6 +635,7 @@ function pollStatus() {
   if (!edenModule || crashed || memoryUnavailable) return;
   const state = edenModule._eden_get_state();
   const runtimeStats = showRuntimeInfo(state);
+  refreshCanvasReadout();
   const name = EmuState[state] || `State ${state}`;
   wasmState.textContent = name;
   isRunning = state === 2;
@@ -1510,9 +1535,11 @@ coreApply.addEventListener('click', () => {
   storeCore(coreSelect.value);
   const url = new URL(location.href);
   url.searchParams.set('core', coreSelect.value);
-  url.searchParams.set('v', '14.1');
+  url.searchParams.set('v', '14.2');
   location.replace(url);
 });
+document.getElementById('profile-actual').textContent = runningCore.profile ? '엔진 확인 대기' : '기본 코어';
+refreshCanvasReadout();
 log(`CPU core: ${runningCore.name}`, 'ui');
 
 // Compatibility widget: records each play session and recommends a core per game.
