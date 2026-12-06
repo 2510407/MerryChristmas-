@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -22,10 +23,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -43,12 +41,39 @@ jobs:
       # partial build: a failed compile leaves the previous Pages deployment untouched.
       - name: Cache controller-fixed runtime
         id: input_runtime
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: .engine-input-runtime
           key: eden-input-linux-emsdk-6.0.9-d358e857c49d-v1
-      - name: Check out pinned engine
+      - name: Recover successful engine from previous deployment
+        id: recover
         if: steps.input_runtime.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/previous-pages" .engine-input-runtime
+          if gh run download 47654572456 --repo "$GITHUB_REPOSITORY" --name github-pages --dir "$RUNNER_TEMP/previous-pages"; then
+            archive="$RUNNER_TEMP/previous-pages/artifact.tar"
+            tar -xOf "$archive" ./runtime/eden.js > .engine-input-runtime/eden.js
+            tar -xOf "$archive" ./runtime/eden.wasm > .engine-input-runtime/eden.wasm
+            tar -xOf "$archive" ./runtime/runtime.json > .engine-input-runtime/recovered-manifest.json
+            node --input-type=module -e '
+              import { readFileSync } from "node:fs";
+              import { createHash } from "node:crypto";
+              const dir = ".engine-input-runtime/";
+              const m = JSON.parse(readFileSync(dir + "recovered-manifest.json"));
+              if (m.engineRevision !== "d358e857c4-input-v1") throw Error("wrong engine revision");
+              for (const name of ["eden.js", "eden.wasm"]) {
+                if (createHash("sha256").update(readFileSync(dir + name)).digest("hex") !== m.files[name].sha256) throw Error("recovered runtime checksum mismatch");
+              }'
+            rm .engine-input-runtime/recovered-manifest.json
+            echo "recovered=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Previous artifact unavailable; engine will be rebuilt."
+            echo "recovered=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check out pinned engine
+        if: steps.input_runtime.outputs.cache-hit != 'true' && steps.recover.outputs.recovered != 'true'
         uses: actions/checkout@v4
         with:
           repository: Shubin123/eden_emscripten
@@ -56,7 +81,7 @@ jobs:
           path: .engine-src
           submodules: recursive
       - name: Apply controller initialization fix
-        if: steps.input_runtime.outputs.cache-hit != 'true'
+        if: steps.input_runtime.outputs.cache-hit != 'true' && steps.recover.outputs.recovered != 'true'
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -89,7 +114,7 @@ jobs:
           p.write_text(s)
           PY
       - name: Build controller-fixed WASM
-        if: steps.input_runtime.outputs.cache-hit != 'true'
+        if: steps.input_runtime.outputs.cache-hit != 'true' && steps.recover.outputs.recovered != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build cmake pkg-config glslang-tools spirv-tools
@@ -140,6 +165,12 @@ jobs:
               console.log(dir + " " + manifest.engineRevision + " verified");
             }'
           node tests/web_artifact_smoke.cjs
+      - name: Save verified engine before deployment
+        if: steps.input_runtime.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .engine-input-runtime
+          key: eden-input-linux-emsdk-6.0.9-d358e857c49d-v1
       # One place for the deployed version: package.json version, this commit and the engine revision.
       - name: Write version
         run: |
@@ -160,6 +191,27 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: web
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Wait for artifact metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 12); do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[] | select(.name=="github-pages" and .expired==false) | .id' | grep -q '[0-9]'; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Pages artifact metadata not visible"
+          exit 1
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
