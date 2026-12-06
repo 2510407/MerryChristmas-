@@ -85,7 +85,7 @@ const wasmBytes = fs.readFileSync(requireFile(runtimeDir, 'eden.wasm'));
 assert.match(html, /<canvas\s+id=["']canvas["']/i, 'index.html must contain <canvas id="canvas">');
 // app.js loads eden.js from the selected core's runtime folder (web/cores.js runtimeBase).
 const app = fs.readFileSync(path.join(webDir, 'app.js'), 'utf8');
-assert.match(app, /script\.src = `\$\{runtimeBase\(runningCore\)\}eden\.js`/, 'app.js must load eden.js from the core runtime folder');
+assert.match(app, /script\.src = `\$\{runtimeBase\(runningCore\)\}eden\.js(?:\?v=[0-9.]+)?`/, 'app.js must load eden.js from the core runtime folder');
 assert.match(glue, /createEdenModule/, 'eden.js must define createEdenModule');
 
 const memoryFlags = importedMemoryFlags(wasmBytes);
