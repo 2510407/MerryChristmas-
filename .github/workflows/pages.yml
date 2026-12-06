@@ -36,15 +36,15 @@ jobs:
       - name: Download runtime
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download runtime --repo "$GITHUB_REPOSITORY" --dir web/runtime --pattern 'eden.*' --pattern 'eden_archive.*' --pattern runtime.json
+        run: gh release download runtime --repo "Shubin123/eden_web" --dir web/runtime --pattern 'eden.*' --pattern 'eden_archive.*' --pattern runtime.json
       # Optional engine builds for cores that run on them (web/cores.js `runtime`), one release each.
       - name: Download runtime variants
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           for variant in fused; do
-            if gh release view "runtime-$variant" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              gh release download "runtime-$variant" --repo "$GITHUB_REPOSITORY" --dir "web/runtime/$variant" --pattern 'eden.*' --pattern 'eden_archive.*' --pattern runtime.json
+            if gh release view "runtime-$variant" --repo "Shubin123/eden_web" >/dev/null 2>&1; then
+              gh release download "runtime-$variant" --repo "Shubin123/eden_web" --dir "web/runtime/$variant" --pattern 'eden.*' --pattern 'eden_archive.*' --pattern runtime.json
             fi
           done
       - name: Verify runtime
