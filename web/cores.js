@@ -38,7 +38,7 @@ export const CPU_CORES = [
     ],
   },
   ...[
-    { id: 'extreme', name: 'V1.4 Extreme (320×180 출력)', output: [320, 180], profile: 'extreme' },
+    { id: 'extreme', name: 'V1.5 Native 720p (최적화 엔진)', output: [1280, 720], profile: 'extreme' },
     { id: 'performance', name: 'V1.4 Performance (640×360 출력)', output: [640, 360], profile: 'performance' },
     { id: 'balanced', name: 'V1.4 Balanced (960×540 출력)', output: [960, 540], profile: 'balanced' },
   ].map(preset => ({
@@ -46,8 +46,8 @@ export const CPU_CORES = [
     runtime: 'runtime/performance/', backend: 'jit', credits: EDEN_CREDITS,
     links: ['https://github.com/Shubin123/eden_emscripten'],
     env: { EDEN_WEB_PERF: preset.profile },
-    summary: '실험적 성능 엔진: 휴대 모드, 낮은 출력 해상도, 불필요한 GPU 파이프라인 및 로그 부하 감소.',
-    pros: ['V1.3 조이콘 수정 포함', '휴대 모드에서 게임 자체의 렌더링 부하 감소 가능', '실제 WebGPU 출력 버퍼 감소'],
+    summary: '휴대 모드, GPU 파이프라인 및 로그 부하 개선. Native는 720p 출력 유지; 낮은 출력 해상도는 비교용.',
+    pros: ['V1.3 조이콘 수정 포함', '휴대 모드에서 게임 자체의 렌더링 부하 감소 가능', 'Native 720p에서 원래 출력 화질 유지'],
     cons: ['내부 텍스처 해상도 배율은 아직 미지원', 'GPU 정확도 High 유지; 실제 화면 호환성은 확인 필요', '검은 화면 수정은 실제 게임 테스트 필요'],
     tested: [],
   })),

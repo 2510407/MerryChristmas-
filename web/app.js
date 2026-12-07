@@ -14,7 +14,7 @@ import { setupAudio } from './audio.js';
 import { setupCamera } from './camera.js';
 import { createFrameWatchdog } from './frame-watchdog.js';
 import { isArchive, openArchive, storedRomSlice } from './archive.js';
-import { CPU_CORES, activeCore, coreBackend, coreEnvironment, findCore, runtimeBase, storeCore } from './cores.js?v=14.3';
+import { CPU_CORES, activeCore, coreBackend, coreEnvironment, findCore, runtimeBase, storeCore } from './cores.js?v=15.0';
 import {
   restoreSaves,
   watchSaves,
@@ -430,7 +430,7 @@ async function showVersion() {
     element.textContent = 'unknown';
     return;
   }
-  const runtimeInfo = await fetch(runtimeBase(runningCore) + 'runtime.json?v=14.3', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  const runtimeInfo = await fetch(runtimeBase(runningCore) + 'runtime.json?v=15.0', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
   const parts = [info.version, `web ${info.webRevision}`, `engine ${runtimeInfo?.engineRevision ?? info.engineRevision}`, runningCore.name];
   if (info.local) parts.push(info.build === 'dev' ? 'local dev build' : 'local');
   element.textContent = parts.join(' · ');
@@ -443,7 +443,7 @@ function loadRuntimeScript() {
   if (typeof createEdenModule === 'function') return Promise.resolve();
   return new Promise(resolve => {
     const script = document.createElement('script');
-    script.src = `${runtimeBase(runningCore)}eden.js?v=14.3`;
+    script.src = `${runtimeBase(runningCore)}eden.js?v=15.0`;
     script.onload = script.onerror = () => resolve();
     document.body.append(script);
   });
@@ -511,7 +511,7 @@ async function initWasmCoreOnce() {
     diagnostics.stage('init');
     edenModule = await createEdenModule({
       canvas,
-      locateFile: (path) => runtimeBase(runningCore) + path + '?v=14.3',
+      locateFile: (path) => runtimeBase(runningCore) + path + '?v=15.0',
       preRun: [coreEnvironment(runningCore)],
       print: (text) => receiveEngineLog(text, false),
       printErr: (text) => receiveEngineLog(text, true),
@@ -590,6 +590,7 @@ function showCoreInfo() {
 }
 
 let previousPerfSample = null;
+let previousWorkSample = null;
 let titleInfoRead = false;
 let runningGame = null;
 function showRuntimeInfo(state) {
@@ -627,6 +628,23 @@ function showRuntimeInfo(state) {
   } else {
     previousPerfSample = null;
     document.getElementById('engine-core-busy').textContent = '--';
+  }
+  if (state === 2 && Array.isArray(stats.guestCycles)) {
+    const sample = { now, cycles: stats.guestCycles, frames: stats.frames, shader: stats.shaderCompileMs, pipeline: stats.pipelineCreationMs, fails: stats.pipelineCreationFailures };
+    if (!previousWorkSample) previousWorkSample = sample;
+    const dt = (now - previousWorkSample.now) / 1000;
+    if (dt >= 2) {
+      const old = previousWorkSample;
+      const mcps = sample.cycles.map((v,i) => Math.max(0, (v - old.cycles[i]) / dt / 1e6).toFixed(1));
+      const delta = k => Math.max(0, (sample[k] ?? 0) - (old[k] ?? 0));
+      document.getElementById('engine-work-rate').textContent = mcps.map((v,i) => 'C' + i + ': ' + v).join(' · ') + ' Mcycle/s';
+      document.getElementById('engine-work-gpu').textContent = (delta('frames') / dt).toFixed(1) + ' frames/s · shader ' + Math.round(delta('shader') / dt) + ' ms/s · pipeline ' + Math.round(delta('pipeline') / dt) + ' ms/s · fail +' + delta('fails');
+      previousWorkSample = sample;
+    }
+  } else {
+    previousWorkSample = null;
+    document.getElementById('engine-work-rate').textContent = '--';
+    document.getElementById('engine-work-gpu').textContent = '--';
   }
   return stats;
 }
@@ -1539,7 +1557,7 @@ coreApply.addEventListener('click', () => {
   storeCore(coreSelect.value);
   const url = new URL(location.href);
   url.searchParams.set('core', coreSelect.value);
-  url.searchParams.set('v', '14.3');
+  url.searchParams.set('v', '15.0');
   location.replace(url);
 });
 document.getElementById('profile-actual').textContent = runningCore.profile ? '엔진 확인 대기' : '기본 코어';

@@ -329,6 +329,8 @@
         <div class="stat-row"><span class="label">GPU 파이프라인</span><span id="engine-pipeline" class="value">--</span></div>
         <div class="stat-row"><span class="label">셰이더 / 파이프라인 시간</span><span id="engine-shader-ms" class="value">--</span></div>
         <div class="stat-row"><span class="label">게스트 코어 실행 비율</span><span id="engine-core-busy" class="value">--</span></div>
+        <div class="stat-row"><span class="label">CPU 실행량 (2초 평균)</span><span id="engine-work-rate" class="value">--</span></div>
+        <div class="stat-row"><span class="label">GPU 작업 통계 (2초 평균)</span><span id="engine-work-gpu" class="value">--</span></div>
       </div>
 
       <div class="card" id="speed-card" data-widget="speed"
@@ -513,6 +515,6 @@
     select('play');
   })();
   </script>
-  <script type="module" src="app.js?v=14.3"></script>
+  <script type="module" src="app.js?v=15.0"></script>
 </body>
 </html>
