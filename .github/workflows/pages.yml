@@ -176,7 +176,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .engine-performance-runtime
-          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v2
+          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v3
       - name: Check out performance engine source
         if: steps.perf_runtime.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
@@ -271,6 +271,32 @@ jobs:
                        '    LOG_INFO(Service_AM, "Web keyboard: normal result submitted ({} UTF-16 units)", submitted_text.size());\n'
                        '    PushOutData(std::make_shared<IStorage>(system, std::move(out_data)));\n\n    ExitKeyboard();')
           p.write_text(s)
+          p = Path('.engine-perf-src/src/dynarmic/src/dynarmic/backend/interp/wasm_jit.cpp')
+          s = p.read_text()
+          replace_once('    const u64 previous = table.entries[IndexOf(entry.location, table.mask)].location;',
+                       '    const auto& current = table.entries[IndexOf(entry.location, table.mask)];\n'
+                       '    if (current.location == entry.location && current.function == entry.function &&\n'
+                       '        current.index == entry.index) {\n'
+                       '        return false;\n'
+                       '    }\n'
+                       '    const u64 previous = current.location;')
+          p.write_text(s)
+          p = Path('.engine-perf-src/src/video_core/texture_cache/texture_cache.h')
+          s = p.read_text()
+          start = s.index('    static u32 fb_debug_logs = 0;')
+          end = s.index('    if (it == page_table.end()) {', start)
+          s = s[:start] + s[end:]
+          p.write_text(s)
+          p = Path('.engine-perf-src/src/video_core/renderer_webgpu/wgpu_buffer_cache.cpp')
+          s = p.read_text()
+          replace_once('    static u32 bind_u_logs = 0;\n'
+                       '    if (bind_u_logs++ < 20) {\n'
+                       '        size_t nonzero = 0;\n'
+                       '        for (u8 b : desc.data) if (b != 0) ++nonzero;\n'
+                       '        LOG_INFO(Render, "BindUniformBuffer #{}: cpu_addr={:#x} off={} size={} nonzero={}",\n'
+                       '                 bind_u_logs, buffer.CpuAddr(), offset, size, nonzero);\n'
+                       '    }\n', '')
+          p.write_text(s)
           PY
       - name: Compile experimental performance WASM
         if: steps.perf_runtime.outputs.cache-hit != 'true'
@@ -297,7 +323,7 @@ jobs:
           node --input-type=module -e '
             import { writeRuntimeManifest } from "./scripts/runtime-manifest.mjs";
             await writeRuntimeManifest("web/runtime/performance", ".engine-perf-src", {
-              engineRevision: "d358e857c4-perf-v2", build: "release"
+              engineRevision: "d358e857c4-perf-v3", build: "release"
             });'
           EDEN_TEST_RUNTIME=runtime/performance node tests/web_artifact_smoke.cjs
           node --check web/app.js
@@ -307,7 +333,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .engine-performance-runtime
-          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v2
+          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v3
       # One place for the deployed version: package.json version, this commit and the engine revision.
       - name: Write version
         run: |

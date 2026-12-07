@@ -14,7 +14,7 @@ import { setupAudio } from './audio.js';
 import { setupCamera } from './camera.js';
 import { createFrameWatchdog } from './frame-watchdog.js';
 import { isArchive, openArchive, storedRomSlice } from './archive.js';
-import { CPU_CORES, activeCore, coreBackend, coreEnvironment, findCore, runtimeBase, storeCore } from './cores.js?v=15.0';
+import { CPU_CORES, activeCore, coreBackend, coreEnvironment, findCore, runtimeBase, storeCore } from './cores.js?v=16.0';
 import {
   restoreSaves,
   watchSaves,
@@ -430,7 +430,7 @@ async function showVersion() {
     element.textContent = 'unknown';
     return;
   }
-  const runtimeInfo = await fetch(runtimeBase(runningCore) + 'runtime.json?v=15.0', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  const runtimeInfo = await fetch(runtimeBase(runningCore) + 'runtime.json?v=16.0', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
   const parts = [info.version, `web ${info.webRevision}`, `engine ${runtimeInfo?.engineRevision ?? info.engineRevision}`, runningCore.name];
   if (info.local) parts.push(info.build === 'dev' ? 'local dev build' : 'local');
   element.textContent = parts.join(' · ');
@@ -443,7 +443,7 @@ function loadRuntimeScript() {
   if (typeof createEdenModule === 'function') return Promise.resolve();
   return new Promise(resolve => {
     const script = document.createElement('script');
-    script.src = `${runtimeBase(runningCore)}eden.js?v=15.0`;
+    script.src = `${runtimeBase(runningCore)}eden.js?v=16.0`;
     script.onload = script.onerror = () => resolve();
     document.body.append(script);
   });
@@ -505,13 +505,13 @@ async function initWasmCoreOnce() {
     if (runningCore.output) {
       [canvas.width, canvas.height] = runningCore.output;
       refreshCanvasReadout();
-      log(`성능 프리셋: ${runningCore.name} · 출력 버퍼 ${canvas.width}×${canvas.height}`, 'ui');
+      log(`성능 프리셋: ${runningCore.name} · 출력 버퍼 ${canvas.width}×${canvas.height} · JIT threshold ${runningCore.threshold ?? 64} (requested)`, 'ui');
     }
     wasmStatusText.textContent = 'Instantiating WASM...';
     diagnostics.stage('init');
     edenModule = await createEdenModule({
       canvas,
-      locateFile: (path) => runtimeBase(runningCore) + path + '?v=15.0',
+      locateFile: (path) => runtimeBase(runningCore) + path + '?v=16.0',
       preRun: [coreEnvironment(runningCore)],
       print: (text) => receiveEngineLog(text, false),
       printErr: (text) => receiveEngineLog(text, true),
@@ -1557,7 +1557,7 @@ coreApply.addEventListener('click', () => {
   storeCore(coreSelect.value);
   const url = new URL(location.href);
   url.searchParams.set('core', coreSelect.value);
-  url.searchParams.set('v', '15.0');
+  url.searchParams.set('v', '16.0');
   location.replace(url);
 });
 document.getElementById('profile-actual').textContent = runningCore.profile ? '엔진 확인 대기' : '기본 코어';
