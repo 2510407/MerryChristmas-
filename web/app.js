@@ -14,7 +14,7 @@ import { setupAudio } from './audio.js';
 import { setupCamera } from './camera.js';
 import { createFrameWatchdog } from './frame-watchdog.js';
 import { isArchive, openArchive, storedRomSlice } from './archive.js';
-import { CPU_CORES, activeCore, coreBackend, coreEnvironment, findCore, runtimeBase, storeCore } from './cores.js?v=16.0';
+import { CPU_CORES, activeCore, coreBackend, coreEnvironment, findCore, runtimeBase, storeCore } from './cores.js?v=16.1';
 import {
   restoreSaves,
   watchSaves,
@@ -372,12 +372,28 @@ async function inspectGpu() {
   try {
     if (!window.isSecureContext) throw new Error('open this page over HTTPS or localhost');
     if (!navigator.gpu) throw new Error('navigator.gpu is unavailable in this browser');
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-    if (!adapter) throw new Error('no high-performance GPU adapter was returned');
-    const device = await adapter.requestDevice();
-    device.destroy();
+    let adapter = null;
+    let mode = '';
+    let lastError = '';
+    for (const [label, options] of [['high-performance', { powerPreference: 'high-performance' }], ['default', {}], ['low-power', { powerPreference: 'low-power' }]]) {
+      try {
+        adapter = await navigator.gpu.requestAdapter(options);
+        if (adapter) {
+          mode = label;
+          break;
+        }
+      } catch (error) {
+        lastError = error.message;
+      }
+    }
+    if (!adapter) throw new Error('no WebGPU adapter was returned (high-performance, default, low-power)' + (lastError ? ': ' + lastError : ''));
+    if (mode !== 'high-performance') {
+      log('WebGPU probe: ' + mode + ' adapter available; performance runtime can retry the default adapter.', 'ui');
+      if (!runningCore.profile) throw new Error('default GPU available, but this legacy core requires high-performance; choose V1.6 Standard JIT');
+    }
+    // Avoid creating and immediately destroying a second GPU device. The engine owns its device.
     const info = adapter.info || {};
-    gpuAdapter.textContent = [info.vendor, info.architecture || info.device].filter(Boolean).join(' ') || 'Available';
+    gpuAdapter.textContent = ([info.vendor, info.architecture || info.device].filter(Boolean).join(' ') || 'Available') + ' (' + mode + ')';
     gpuAdapter.classList.add('highlight');
     return true;
   } catch (err) {
@@ -430,7 +446,7 @@ async function showVersion() {
     element.textContent = 'unknown';
     return;
   }
-  const runtimeInfo = await fetch(runtimeBase(runningCore) + 'runtime.json?v=16.0', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  const runtimeInfo = await fetch(runtimeBase(runningCore) + 'runtime.json?v=16.1', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
   const parts = [info.version, `web ${info.webRevision}`, `engine ${runtimeInfo?.engineRevision ?? info.engineRevision}`, runningCore.name];
   if (info.local) parts.push(info.build === 'dev' ? 'local dev build' : 'local');
   element.textContent = parts.join(' · ');
@@ -443,7 +459,7 @@ function loadRuntimeScript() {
   if (typeof createEdenModule === 'function') return Promise.resolve();
   return new Promise(resolve => {
     const script = document.createElement('script');
-    script.src = `${runtimeBase(runningCore)}eden.js?v=16.0`;
+    script.src = `${runtimeBase(runningCore)}eden.js?v=16.1`;
     script.onload = script.onerror = () => resolve();
     document.body.append(script);
   });
@@ -511,7 +527,7 @@ async function initWasmCoreOnce() {
     diagnostics.stage('init');
     edenModule = await createEdenModule({
       canvas,
-      locateFile: (path) => runtimeBase(runningCore) + path + '?v=16.0',
+      locateFile: (path) => runtimeBase(runningCore) + path + '?v=16.1',
       preRun: [coreEnvironment(runningCore)],
       print: (text) => receiveEngineLog(text, false),
       printErr: (text) => receiveEngineLog(text, true),
@@ -1557,7 +1573,7 @@ coreApply.addEventListener('click', () => {
   storeCore(coreSelect.value);
   const url = new URL(location.href);
   url.searchParams.set('core', coreSelect.value);
-  url.searchParams.set('v', '16.0');
+  url.searchParams.set('v', '16.1');
   location.replace(url);
 });
 document.getElementById('profile-actual').textContent = runningCore.profile ? '엔진 확인 대기' : '기본 코어';

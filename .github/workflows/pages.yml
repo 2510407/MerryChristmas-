@@ -20,7 +20,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -176,7 +176,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .engine-performance-runtime
-          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v3
+          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v4
       - name: Check out performance engine source
         if: steps.perf_runtime.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
@@ -297,6 +297,33 @@ jobs:
                        '                 bind_u_logs, buffer.CpuAddr(), offset, size, nonzero);\n'
                        '    }\n', '')
           p.write_text(s)
+          p = Path('.engine-perf-src/src/video_core/renderer_webgpu/wgpu_thread.h')
+          s = p.read_text()
+          replace_once('    void InitDevice();',
+                       '    void InitDevice();\n'
+                       '    void RequestAdapter(bool prefer_high_performance);')
+          p.write_text(s)
+          p = Path('.engine-perf-src/src/video_core/renderer_webgpu/wgpu_thread.cpp')
+          s = p.read_text()
+          replace_once('    wgpu::RequestAdapterOptions options{};\n'
+                       '    options.powerPreference = wgpu::PowerPreference::HighPerformance;',
+                       '    RequestAdapter(true);\n'
+                       '}\n\n'
+                       'void Thread::RequestAdapter(bool prefer_high_performance) {\n'
+                       '    wgpu::RequestAdapterOptions options{};\n'
+                       '    if (prefer_high_performance) {\n'
+                       '        options.powerPreference = wgpu::PowerPreference::HighPerformance;\n'
+                       '    }')
+          replace_once('        [this](wgpu::RequestAdapterStatus status, wgpu::Adapter new_adapter, wgpu::StringView message) {\n'
+                       '            if (status != wgpu::RequestAdapterStatus::Success) {',
+                       '        [this, prefer_high_performance](wgpu::RequestAdapterStatus status, wgpu::Adapter new_adapter, wgpu::StringView message) {\n'
+                       '            if (status != wgpu::RequestAdapterStatus::Success || !new_adapter) {\n'
+                       '                if (prefer_high_performance) {\n'
+                       '                    LOG_WARNING(Render, "High-performance adapter unavailable; retrying default WebGPU adapter");\n'
+                       '                    RequestAdapter(false);\n'
+                       '                    return;\n'
+                       '                }')
+          p.write_text(s)
           PY
       - name: Compile experimental performance WASM
         if: steps.perf_runtime.outputs.cache-hit != 'true'
@@ -323,7 +350,7 @@ jobs:
           node --input-type=module -e '
             import { writeRuntimeManifest } from "./scripts/runtime-manifest.mjs";
             await writeRuntimeManifest("web/runtime/performance", ".engine-perf-src", {
-              engineRevision: "d358e857c4-perf-v3", build: "release"
+              engineRevision: "d358e857c4-perf-v4", build: "release"
             });'
           EDEN_TEST_RUNTIME=runtime/performance node tests/web_artifact_smoke.cjs
           node --check web/app.js
@@ -333,7 +360,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .engine-performance-runtime
-          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v3
+          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v4
       # One place for the deployed version: package.json version, this commit and the engine revision.
       - name: Write version
         run: |
