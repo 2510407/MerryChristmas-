@@ -1,9 +1,8 @@
-# Eden Web — Nintendo Switch Emulator in the Browser
+# MCH Web — Nintendo Switch Emulator in the Browser
 
 A WebAssembly frontend and test harness for the Eden Nintendo Switch emulator port, running Switch homebrew and decrypted ROMs directly in modern web browsers.
 
-- **Live GitHub Pages**: [https://shubin123.github.io/eden_web/](https://shubin123.github.io/eden_web/)
-- **Native/WASM Engine**: [https://github.com/Shubin123/eden_emscripten](https://github.com/Shubin123/eden_emscripten)
+- **Live GitHub Pages**: [https://2510407.github.io/MerryChristmas-/](https://2510407.github.io/MerryChristmas-/)
 
 ## Architecture
 
