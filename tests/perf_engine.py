@@ -35,7 +35,15 @@ def scheduler(root):
     fields = section(base / "wgpu_scheduler.h", "    void DrainRingWrites();",
                      "    void BeginPass(")
     methods = section(source, "void Scheduler::DrainRingWrites()", "void Scheduler::Flush()")
-    return QUEUE + fields + "};\n" + methods
+    code = QUEUE + fields + "};\n" + methods
+    if "UniformRing::Reserve" in ring:
+        code += UNIFORMS + section(base / "wgpu_uniform_ring.cpp", "u32 UniformRing::Reserve",
+                                   "} // namespace WebGPU")
+        code += section(base / "wgpu_pipeline_cache.cpp", "void CopyUniform(", "u32 UniformBindingSize(")
+        code += UNIFORM_TEST
+    else:
+        code += "void test_uniforms() {}"
+    return code
 
 
 HEADERS = """
@@ -46,6 +54,7 @@ HEADERS = """
 #include <cstdint>
 #include <cstring>
 #include <iostream>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <random>
@@ -62,6 +71,7 @@ QUEUE = """
 namespace wgpu {
 struct Buffer {
     int id{};
+    explicit operator bool() const { return id != 0; }
     int Get() const { return id; }
 };
 }
@@ -78,7 +88,73 @@ struct Thread {
     } queue;
 };
 struct Scheduler {
+    std::vector<std::function<void()>> commands;
+    Scheduler& Encoder() { return *this; }
+    void CopyBufferToBuffer(wgpu::Buffer src, u64 off, wgpu::Buffer dst, u64 target, u64 len) {
+        assert(!(off % 4 || target % 4 || len % 4));
+        commands.push_back([=] {
+            auto& mem = Thread::Get().queue.memory;
+            std::memcpy(mem[dst.id] + target, mem[src.id] + off, len);
+        });
+    }
+    void ClearBuffer(wgpu::Buffer dst, u64 target, u64 len) {
+        commands.push_back([=] {
+            std::memset(Thread::Get().queue.memory[dst.id] + target, 0, len);
+        });
+    }
+    void Flush() {
+        DrainRingWrites();
+        for (auto& command : commands) command();
+        commands.clear();
+    }
     void StageRingWrite(const wgpu::Buffer&, u64, std::span<const u8>);
+"""
+
+UNIFORMS = """
+namespace Common {
+u64 AlignUp(u64 n, u64 alignment) { return (n + alignment - 1) & ~(alignment - 1); }
+}
+struct UniformRing {
+    Scheduler& scheduler;
+    wgpu::Buffer buffer{0};
+    u64 cursor = 0, size = 1024;
+    static constexpr u32 ALIGNMENT = 256;
+    const wgpu::Buffer& Buffer() const { return buffer; }
+    u32 Reserve(u64);
+    u32 Push(std::span<const u8>);
+};
+struct BufferDescriptor {
+    wgpu::Buffer buffer;
+    u64 offset, size;
+    std::vector<u8> data;
+};
+"""
+
+UNIFORM_TEST = """
+void test_uniforms() {
+    Scheduler scheduler;
+    UniformRing ring{scheduler};
+    auto& mem = Thread::Get().queue.memory;
+    std::memset(mem[0], 0xcc, 1024);
+    std::memset(mem[1] + 4, 0x42, 32);
+    BufferDescriptor cpu{{0}, 0, 12, std::vector<u8>(12, 0x31)};
+    BufferDescriptor gpu{{1}, 4, 16, {}};
+    assert(SnapshotUniform(scheduler, ring, cpu, 16) == 0);
+    assert(SnapshotUniform(scheduler, ring, gpu, 32) == 256);
+    const auto pack = ring.Push(std::vector<u8>(64, 0x25));
+    assert(pack == 512);
+    CopyUniform(scheduler, ring, gpu, pack + 16, 16);
+    assert(SnapshotUniform(scheduler, ring, gpu, 8) == 768);
+    assert(ring.Reserve(32) == 0); // Wrap submits previous commands.
+    for (int i = 0; i < 16; ++i) {
+        assert(mem[0][i] == (i < 12 ? 0x31 : 0));
+        assert(mem[0][256 + i] == 0x42 && mem[0][272 + i] == 0);
+    }
+    for (int i = 0; i < 64; ++i)
+        assert(mem[0][pack + i] == (i >= 16 && i < 32 ? 0x42 : 0x25));
+    assert(mem[0][775] == 0x42 && mem[0][776] == 0xcc);
+    std::cout << "CPU, GPU and packed uniforms passed" << std::endl;
+}
 """
 
 TESTS = """
@@ -138,6 +214,7 @@ int main() {
         if (rng() % 50 == 0) submit();
     }
     submit();
+    test_uniforms();
     std::cout << "Batching, buffer switches, wrap and large uploads passed" << std::endl;
 }
 """
