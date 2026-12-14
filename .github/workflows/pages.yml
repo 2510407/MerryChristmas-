@@ -176,7 +176,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .engine-performance-runtime
-          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v5
+          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v6
       - name: Check out performance engine source
         if: steps.perf_runtime.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
@@ -520,7 +520,158 @@ jobs:
                        '''    if (targets.colors[0] && targets.width >= 640 &&
                   targets.colors[0].Get() != debug_last_target.Get()) {''')
           p.write_text(s)
+          # WebGPU snapshots uniforms in its own ring. Upload CPU data once and preserve
+          # GPU writes through ordered copies without waiting for a browser map callback.
+          p = gpu / 'wgpu_buffer_cache.h'
+          s = p.read_text()
+          replace_once('    void OnBufferDeleted(const Buffer&) {}', '''    void OnBufferDeleted(const Buffer& buffer) {
+                  const u64 bytes = buffer.Handle() ? buffer.Handle().GetSize() : 0;
+                  memory_usage = bytes < memory_usage ? memory_usage - bytes : 0;
+              }
+              void BindGpuUniform(const Buffer& buffer, u32 offset, u32 size) {
+                  auto& desc = descriptors.emplace_back();
+                  desc.is_uniform = true;
+                  desc.buffer = buffer.Handle();
+                  desc.offset = offset;
+                  desc.size = size;
+              }''')
+          replace_once('    std::vector<u32> index_scratch;', '''    std::vector<u32> index_scratch;
+              std::vector<u8> raw_indices;
+              std::vector<u32> decoded_indices;''')
+          p.write_text(s)
+          p = gpu / 'wgpu_buffer_cache.cpp'
+          s = p.read_text()
+          replace_once('    std::vector<u8> raw(static_cast<size_t>(count) * index_size);',
+                       '''    auto& raw = raw_indices;
+              raw.resize(static_cast<size_t>(count) * index_size);''')
+          replace_once('    std::vector<u32> indices(count);', '''    auto& indices = decoded_indices;
+              indices.resize(count);''')
+          replace_once('    std::vector<u32> vertices(count);', '''    auto& vertices = decoded_indices;
+              vertices.resize(count);''')
+          replace_once('        const u64 limit = std::min(src.GetSize() - src_offset, dst.GetSize() - dst_offset);',
+                       '''        if (!copy.size || src_offset >= src.GetSize() || dst_offset >= dst.GetSize()) {
+                      continue;
+                  }
+                  const u64 limit = std::min(src.GetSize() - src_offset, dst.GetSize() - dst_offset);''')
+          p.write_text(s)
+
+          p = gpu.parent / 'buffer_cache/buffer_cache.h'
+          s = p.read_text()
+          for indent, addr in [('    ', 'device_addr'), ('        ', 'binding.device_addr')]:
+              anchor = indent + 'const u32 offset = has_host_buffer ? buffer.Offset(' + addr + ') : 0;\n'
+              code = '''if constexpr (requires { runtime.BindGpuUniform(buffer, offset, size); }) {
+              if (has_host_buffer && size && IsRegionGpuModified(ADDR, size)) {
+                  if (((offset | size) & 3u) == 0 && u64{offset} + size <= buffer.SizeBytes()) {
+                      // Synchronize only CPU-owned portions of a mixed range.
+                      SynchronizeBuffer(buffer, ADDR, size);
+                      runtime.BindGpuUniform(buffer, offset, size);
+                      return;
+                  }
+              } else {
+                  // Only the ring will be bound, so skip the redundant cached GPU upload.
+                  runtime.BindUniformBuffer(buffer, offset, size);
+                  return;
+              }
+          }'''.replace('ADDR', addr)
+              replace_once(anchor, anchor + ''.join(indent + line + '\n' for line in code.splitlines()))
+          p.write_text(s)
+
+          p = gpu / 'wgpu_uniform_ring.h'
+          s = p.read_text()
+          replace_once('    u32 Push(std::span<const u8> data);', '''    u32 Push(std::span<const u8> data);
+              u32 Reserve(u64 bytes);''')
+          p.write_text(s)
+          p = gpu / 'wgpu_uniform_ring.cpp'
+          s = p.read_text()
+          replace_once('u32 UniformRing::Push(std::span<const u8> data) {\n'
+                       '    const u64 length = Common::AlignUp(std::max<u64>(data.size(), 16), 16);',
+                       '''u32 UniformRing::Reserve(u64 bytes) {
+              const u64 length = Common::AlignUp(std::max<u64>(bytes, 16), 16);''')
+          replace_once('    scheduler.StageRingWrite(buffer, offset, data);\n'
+                       '    cursor = Common::AlignUp(offset + length, ALIGNMENT);',
+                       '''    cursor = Common::AlignUp(offset + length, ALIGNMENT);
+              return static_cast<u32>(offset);
+          }
+
+          u32 UniformRing::Push(std::span<const u8> data) {
+              const u32 offset = Reserve(data.size());
+              scheduler.StageRingWrite(buffer, offset, data);''')
+          p.write_text(s)
+
+          p = gpu / 'wgpu_pipeline_cache.cpp'
+          s = p.read_text()
+          anchor = 'using CbufRanges = std::array<u32, Shader::Info::MAX_CBUFS * 2>;'
+          replace_once(anchor, anchor + '''
+
+          void CopyUniform(Scheduler& scheduler, UniformRing& ring, const BufferDescriptor& bound,
+                           u64 destination, u64 limit) {
+              const u64 bytes = std::min(bound.size, limit);
+              auto& encoder = scheduler.Encoder();
+              encoder.CopyBufferToBuffer(bound.buffer, bound.offset, ring.Buffer(), destination, bytes);
+              if (bytes < limit) {
+                  encoder.ClearBuffer(ring.Buffer(), destination + bytes, limit - bytes);
+              }
+          }
+
+          u32 SnapshotUniform(Scheduler& scheduler, UniformRing& ring, BufferDescriptor& bound, u32 size) {
+              if (!bound.buffer) {
+                  bound.data.resize(size, 0);
+                  return ring.Push(bound.data);
+              }
+              const u32 offset = ring.Reserve(size);
+              CopyUniform(scheduler, ring, bound, offset, size);
+              return offset;
+          }''')
+          assert s.count('entry.offset = cache.uniform_ring.Push(bound.data);') == 2
+          assert s.count('bound.data.resize(size, 0);') == 3
+          for indent in ('                ', '            '):
+              replace_once('\n' + indent + 'bound.data.resize(size, 0);\n', '\n')
+          s = s.replace('entry.offset = cache.uniform_ring.Push(bound.data);',
+                        'entry.offset = SnapshotUniform(cache.scheduler, cache.uniform_ring, bound, size);')
+          replace_once('        CbufRanges ranges{};', '''        CbufRanges ranges{};
+                  struct GpuSlice { size_t descriptor, base, bytes; };
+                  boost::container::small_vector<GpuSlice, 4> gpu_slices;''')
+          replace_once('Common::AlignUp(std::max<size_t>(bound.data.size(), 16), 16)',
+                       'Common::AlignUp(std::max<size_t>(bound.size, 16), 16)')
+          replace_once('                std::copy_n(bound.data.begin(), std::min(bound.data.size(), size),\n'
+                       '                            cbuf_pack.begin() + base);', '''                if (bound.buffer) {
+                              gpu_slices.push_back(GpuSlice{descriptor_index - 1, base, size});
+                          } else {
+                              std::copy_n(bound.data.begin(), std::min(bound.data.size(), size),
+                                          cbuf_pack.begin() + base);
+                          }''')
+          replace_once('            pack.size = cbuf_pack.size();', '''            pack.size = cbuf_pack.size();
+                      for (const auto& slice : gpu_slices) {
+                          CopyUniform(cache.scheduler, cache.uniform_ring, descriptors[slice.descriptor],
+                                      pack.offset + slice.base, slice.bytes);
+                      }''')
+          p.write_text(s)
+
+          # Uint16 index offsets can have bit 1 set. Preserve it in the binding.
+          p = gpu / 'wgpu_rasterizer.cpp'
+          s = p.read_text()
+          replace_once('        const u64 index_offset = index.offset & ~3ULL;', '''        const u64 element = index.format == wgpu::IndexFormat::Uint16 ? 2 : 4;
+                  if (index.offset % element != 0) {
+                      return;
+                  }
+                  const u64 index_offset = index.offset;''')
+          p.write_text(s)
+
+          # Don't transfer an entire GPU-only reservation as padding between CPU uploads.
+          p = gpu / 'wgpu_scheduler.cpp'
+          s = p.read_text()
+          replace_once('                          offset < pending_start + pending_bytes ||',
+                       '''                          offset < pending_start + pending_bytes ||
+                                    offset - pending_start - pending_bytes >= 256 ||''')
+          p.write_text(s)
           PY
+          jit=src/dynarmic/src/dynarmic/backend/interp
+          clean="$RUNNER_TEMP/eden-clean"
+          mkdir -p "$clean/$jit"
+          for file in wasm_jit.cpp wasm_jit.h; do
+            git -C .engine-perf-src show "HEAD:$jit/$file" > "$clean/$jit/$file"
+          done
+          python3 tests/perf_engine.py "$clean" .engine-perf-src
       - name: Compile experimental performance WASM
         if: steps.perf_runtime.outputs.cache-hit != 'true'
         run: |
@@ -546,7 +697,7 @@ jobs:
           node --input-type=module -e '
             import { writeRuntimeManifest } from "./scripts/runtime-manifest.mjs";
             await writeRuntimeManifest("web/runtime/performance", ".engine-perf-src", {
-              engineRevision: "d358e857c4-perf-v5", build: "release"
+              engineRevision: "d358e857c4-perf-v6", build: "release"
             });'
           EDEN_TEST_RUNTIME=runtime/performance node tests/web_artifact_smoke.cjs
           node --check web/app.js
@@ -556,7 +707,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .engine-performance-runtime
-          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v5
+          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v6
       # One place for the deployed version: package.json version, this commit and the engine revision.
       - name: Write version
         run: |
