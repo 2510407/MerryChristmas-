@@ -176,7 +176,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .engine-performance-runtime
-          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v4
+          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v5
       - name: Check out performance engine source
         if: steps.perf_runtime.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
@@ -324,6 +324,202 @@ jobs:
                        '                    return;\n'
                        '                }')
           p.write_text(s)
+          # Keep the original displacement sampling window even on exact hits.
+          p = Path('.engine-perf-src/src/dynarmic/src/dynarmic/backend/interp/wasm_jit.cpp')
+          s = p.read_text()
+          replace_once('    Table*& table = by_owner[id];', '''    // IDs are monotonic, so a destroyed owner cannot match a new Jit.
+              thread_local u64 recent_id = 0;
+              thread_local Table* recent_table = nullptr;
+              if (recent_id == id && recent_table) {
+                  return *recent_table;
+              }
+              Table*& table = by_owner[id];''')
+          replace_once('    return *table;\n}', '''    recent_table = table;
+              recent_id = id;
+              return *table;
+          }''')
+          replace_once('        current.index == entry.index) {\n        return false;',
+                       '''        current.index == entry.index) {
+                  if (++table.inserts > 16 * size) {
+                      table.inserts = 0;
+                      table.displaced = 0;
+                  }
+                  return false;''')
+          replace_once('        std::fill_n(table->entries.get(), table->mask + 1, DispatchEntry{});',
+                       '''        std::fill_n(table->entries.get(), table->mask + 1, DispatchEntry{});
+                  table->displaced = table->inserts = 0;''')
+          p.write_text(s)
+
+          gpu = Path('.engine-perf-src/src/video_core/renderer_webgpu')
+          p = gpu / 'wgpu_scheduler.h'
+          s = p.read_text()
+          replace_once('    void Flush();', '''    void Flush();
+
+              // Only for fresh ring offsets. Ordinary buffer updates still use BeforeQueueWrite.
+              void StageRingWrite(const wgpu::Buffer& buffer, u64 offset, std::span<const u8> data);''')
+          replace_once('    void EnsureEncoder();', '''    void EnsureEncoder();
+              void DrainRingWrites();
+              std::array<u8, 65536> staging{};
+              wgpu::Buffer pending_ring;
+              u64 pending_start = 0;
+              size_t pending_bytes = 0;''')
+          p.write_text(s)
+          p = gpu / 'wgpu_scheduler.cpp'
+          s = p.read_text()
+          replace_once('void Scheduler::Flush() {\n    EndRenderPass();', '''void Scheduler::DrainRingWrites() {
+              if (pending_bytes) {
+                  Thread::Get().queue.WriteBuffer(pending_ring, pending_start, staging.data(), pending_bytes);
+                  pending_bytes = 0;
+              }
+          }
+
+          void Scheduler::StageRingWrite(const wgpu::Buffer& buffer, u64 offset, std::span<const u8> data) {
+              if (data.empty()) {
+                  return;
+              }
+              if (pending_bytes && (pending_ring.Get() != buffer.Get() ||
+                                    offset < pending_start + pending_bytes ||
+                                    offset - pending_start + data.size() > staging.size())) {
+                  DrainRingWrites();
+              }
+              if (data.size() > staging.size()) {
+                  Thread::Get().queue.WriteBuffer(buffer, offset, data.data(), data.size());
+                  return;
+              }
+              if (!pending_bytes) {
+                  if (pending_ring.Get() != buffer.Get()) {
+                      pending_ring = buffer;
+                  }
+                  pending_start = offset;
+              }
+              // The gap is unused ring alignment padding. Copy now because guest spans are transient.
+              const size_t start = offset - pending_start;
+              std::copy(data.begin(), data.end(), staging.data() + start);
+              pending_bytes = start + data.size();
+          }
+
+          void Scheduler::Flush() {
+              EndRenderPass();
+              // UniformRing also calls Flush before reusing offset zero.
+              DrainRingWrites();''')
+          p.write_text(s)
+          p = gpu / 'wgpu_uniform_ring.cpp'
+          s = p.read_text()
+          replace_once('    Thread::Get().queue.WriteBuffer(buffer, offset, data.data(), data.size());',
+                       '    scheduler.StageRingWrite(buffer, offset, data);')
+          p.write_text(s)
+
+          p = gpu / 'wgpu_pipeline_cache.cpp'
+          s = p.read_text()
+          replace_once('            if (dynamic.depth_bias_enable) {', '''            if (dynamic.depth_bias_enable &&
+                          (desc.primitive.topology == wgpu::PrimitiveTopology::TriangleList ||
+                           desc.primitive.topology == wgpu::PrimitiveTopology::TriangleStrip)) {''')
+          replace_once('    variant_key.stencil_masks = (regs.stencil_front_func_mask & 0xFF) |\n'
+                       '                                ((regs.stencil_front_mask & 0xFF) << 8);\n'
+                       '    if (key.state.dynamic_state.depth_bias_enable) {', '''    // Ignore registers that cannot affect this pipeline.
+              if (HasStencilAspect(variant_key.depth_format) && key.state.dynamic_state.stencil_enable) {
+                  variant_key.stencil_masks = (regs.stencil_front_func_mask & 0xFF) |
+                                              ((regs.stencil_front_mask & 0xFF) << 8);
+              }
+              const auto bias_topology = MaxwellToWGPU::Topology(key.state.topology);
+              if (variant_key.depth_format != wgpu::TextureFormat::Undefined &&
+                  key.state.dynamic_state.depth_bias_enable &&
+                  (bias_topology == wgpu::PrimitiveTopology::TriangleList ||
+                   bias_topology == wgpu::PrimitiveTopology::TriangleStrip)) {''')
+          a = s.index('                static u32 cbuf_logs = 0;')
+          b = s.index('                bound.data.resize(size, 0);', a)
+          s = s[:a] + s[b:]
+          p.write_text(s)
+
+          # Keep a distinct upload texture per layer until the composite command buffer is submitted.
+          p = gpu / 'wgpu_present.h'
+          s = p.read_text()
+          replace_once('    wgpu::Texture memory_texture;\n    u32 memory_width = 0;\n    u32 memory_height = 0;', '''    struct Layer {
+                  wgpu::Texture texture;
+                  u32 width = 0;
+                  u32 height = 0;
+              };
+              std::vector<Layer> memory_layers;
+              std::vector<u8> rgba;''')
+          replace_once('    void EndFrame();', '''    bool HasDraws() const { return cleared; }
+              void EndFrame();''')
+          p.write_text(s)
+          p = gpu / 'wgpu_present.cpp'
+          s = p.read_text()
+
+          replace_once('    if (width == 0 || height == 0) {', '''    if (!width || !height || framebuffer.stride < width || draw_index >= MAX_DRAWS_PER_FRAME) {''')
+          replace_once('    if (!memory_texture || memory_width != width || memory_height != height) {',
+                       '''    if (memory_layers.size() <= draw_index) {
+                  memory_layers.resize(draw_index + 1);
+              }
+              auto& [memory_texture, memory_width, memory_height] = memory_layers[draw_index];
+              if (!memory_texture || memory_width != width || memory_height != height) {''')
+          a = s.index('    static u32 mem_logs = 0;')
+          b = s.index('    unswizzled.resize(', a)
+          s = s[:a] + '''    if (!host_ptr) {
+                  return {};
+              }
+
+          ''' + s[b:]
+          replace_once('    std::vector<u8> rgba(static_cast<size_t>(width) * height * 4);', '''    // The compositor shader ignores alpha. Upload RGBA/RGBX with the guest row pitch.
+              if (!is_565 && framebuffer.pixel_format != PixelFormat::Bgra8888) {
+                  wgpu::TexelCopyTextureInfo dst{};
+                  dst.texture = memory_texture;
+                  wgpu::TexelCopyBufferLayout layout{};
+                  layout.bytesPerRow = framebuffer.stride * 4;
+                  layout.rowsPerImage = height;
+                  const wgpu::Extent3D extent{width, height, 1};
+                  gpu.queue.WriteTexture(&dst, unswizzled.data(), unswizzled.size(), &layout, &extent);
+                  return memory_texture.CreateView();
+              }
+              rgba.resize(static_cast<size_t>(width) * height * 4);''')
+          p.write_text(s)
+          p = gpu / 'renderer_webgpu.cpp'
+          s = p.read_text()
+          replace_once('    wgpu::CommandEncoder encoder = thread.device.CreateCommandEncoder();',
+                       '''    wgpu::CommandEncoder encoder;
+              if (present) {
+                  encoder = thread.device.CreateCommandEncoder();
+              }''')
+          replace_once('        const wgpu::CommandBuffer commands = encoder.Finish();\n'
+                       '        thread.queue.Submit(1, &commands);', '''        if (presenter->HasDraws()) {
+                      const wgpu::CommandBuffer commands = encoder.Finish();
+                      thread.queue.Submit(1, &commands);
+                      ++rasterizer->stats.composites;
+                  }''')
+          replace_once('display hits {} misses {} layers', 'display hits {} misses {} submitted {} layers')
+          replace_once('stats.display_misses, layers.size()', 'stats.display_misses, stats.composites, layers.size()')
+          p.write_text(s)
+          p = gpu / 'wgpu_rasterizer.h'
+          s = p.read_text()
+          replace_once('        u64 display_misses = 0;', '''        u64 display_misses = 0;
+                  u64 composites = 0;''')
+          p.write_text(s)
+
+          p = gpu / 'wgpu_rasterizer.cpp'
+          s = p.read_text()
+          replace_once('    if (image_view) {\n        width = image_view->size.width;', '''    if (image_view && image_view->Handle(Shader::TextureType::Color2D)) {
+                  width = image_view->size.width;''')
+          replace_once('    if (texture_cache_runtime.last_blit_target) {', '''    // A fallback is only a candidate for this composite, never a cache hit.
+              ++stats.display_misses;
+              if (texture_cache_runtime.last_blit_target &&
+                  texture_cache_runtime.last_blit_width == config.width &&
+                  texture_cache_runtime.last_blit_height == config.height) {''')
+          replace_once('    if (debug_last_target) {', '''    if (debug_last_target && debug_last_width == config.width &&
+                  debug_last_height == config.height) {''')
+          replace_once('        ++stats.display_hits;\n        return texture_cache_runtime.last_blit_target;',
+                       '        return texture_cache_runtime.last_blit_target;')
+          replace_once('        ++stats.display_hits;\n        return debug_last_target;',
+                       '        return debug_last_target;')
+          replace_once('    ++stats.display_misses;\n    return {};', '    return {};')
+          replace_once('        texture_cache.TickFrame();', '''        texture_cache_runtime.last_blit_target = nullptr;
+                  debug_last_target = nullptr;
+                  texture_cache.TickFrame();''')
+          # Avoid retaining a texture reference on every draw to the same target.
+          replace_once('    if (targets.colors[0] && targets.width >= 640) {',
+                       '''    if (targets.colors[0] && targets.width >= 640 &&
+                  targets.colors[0].Get() != debug_last_target.Get()) {''')
+          p.write_text(s)
           PY
       - name: Compile experimental performance WASM
         if: steps.perf_runtime.outputs.cache-hit != 'true'
@@ -350,7 +546,7 @@ jobs:
           node --input-type=module -e '
             import { writeRuntimeManifest } from "./scripts/runtime-manifest.mjs";
             await writeRuntimeManifest("web/runtime/performance", ".engine-perf-src", {
-              engineRevision: "d358e857c4-perf-v4", build: "release"
+              engineRevision: "d358e857c4-perf-v5", build: "release"
             });'
           EDEN_TEST_RUNTIME=runtime/performance node tests/web_artifact_smoke.cjs
           node --check web/app.js
@@ -360,7 +556,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .engine-performance-runtime
-          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v4
+          key: eden-perf-linux-emsdk-6.0.9-d358e857c49d-v5
       # One place for the deployed version: package.json version, this commit and the engine revision.
       - name: Write version
         run: |
